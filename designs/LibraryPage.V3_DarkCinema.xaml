@@ -107,112 +107,109 @@
                LineBreakMode="WordWrap" />
 
         <!-- Dark card grid -->
-        <RefreshView Grid.Row="3"
-                     IsRefreshing="{Binding IsRefreshing}"
-                     Command="{Binding LoadCommand}">
-            <CollectionView x:Name="BooksCollection"
-                            ItemsSource="{Binding VisibleBooks}"
-                            SelectionMode="None"
-                            ItemSizingStrategy="MeasureAllItems">
-                <CollectionView.ItemsLayout>
-                    <GridItemsLayout x:Name="BooksLayout"
-                                     Orientation="Vertical"
-                                     Span="2"
-                                     HorizontalItemSpacing="18"
-                                     VerticalItemSpacing="24" />
-                </CollectionView.ItemsLayout>
-                <CollectionView.ItemTemplate>
-                    <DataTemplate x:DataType="models:LibraryBookItem">
-                        <Border Stroke="#2A3038"
-                                Background="#1A1E24"
-                                StrokeThickness="1"
-                                StrokeShape="RoundRectangle 14"
-                                Padding="10">
-                            <Border.Triggers>
-                                <DataTrigger TargetType="Border"
-                                             Binding="{Binding IsSelected}"
-                                             Value="True">
-                                    <Setter Property="Stroke" Value="#5BD6B5" />
-                                    <Setter Property="Background" Value="#16302A" />
-                                    <Setter Property="StrokeThickness" Value="2" />
-                                </DataTrigger>
-                            </Border.Triggers>
-                            <Border.GestureRecognizers>
-                                <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=ViewModel.OpenDetailsCommand, x:DataType=views:LibraryPage}"
-                                                      CommandParameter="{Binding}" />
-                            </Border.GestureRecognizers>
-                            <Grid RowDefinitions="{OnIdiom Phone='300,Auto,Auto', Default='360,Auto,Auto'}" RowSpacing="9">
-                                <Grid Grid.Row="0">
-                                    <Border Background="#0B0D10"
-                                            Stroke="#262C34"
-                                            StrokeThickness="1"
-                                            StrokeShape="RoundRectangle 8"
-                                            Padding="0">
-                                        <Image Source="{Binding CoverPath}"
-                                               Aspect="AspectFill"
-                                               HorizontalOptions="Fill"
-                                               VerticalOptions="Fill"
-                                               SemanticProperties.Description="{Binding Title}" />
-                                    </Border>
-                                    <Border HorizontalOptions="End"
-                                            VerticalOptions="Start"
-                                            Margin="8"
-                                            Padding="0"
-                                            WidthRequest="32"
-                                            HeightRequest="32"
-                                            StrokeThickness="0"
-                                            StrokeShape="RoundRectangle 16"
-                                            Background="#236B5A"
-                                            IsVisible="{Binding Source={x:Reference Page}, Path=ViewModel.IsSelectionMode, x:DataType=views:LibraryPage}">
-                                        <Label Text="✓"
-                                               TextColor="White"
-                                               FontSize="20"
-                                               HorizontalTextAlignment="Center"
-                                               VerticalTextAlignment="Center"
-                                               IsVisible="{Binding IsSelected}" />
-                                    </Border>
-                                </Grid>
-                                <Label Grid.Row="1"
-                                       Text="{Binding Title}"
-                                       FontAttributes="Bold"
-                                       FontSize="16"
-                                       TextColor="#F2F5F8"
-                                       LineBreakMode="TailTruncation"
-                                       MaxLines="2" />
-                                <Label Grid.Row="2"
-                                       Text="{Binding Author}"
-                                       TextColor="#9AA5B5"
-                                       FontSize="13"
-                                       LineBreakMode="TailTruncation"
-                                       MaxLines="1" />
+        <CollectionView Grid.Row="3"
+                        x:Name="BooksCollection"
+                        ItemsSource="{Binding VisibleBooks}"
+                        SelectionMode="None"
+                        ItemSizingStrategy="MeasureAllItems">
+            <CollectionView.ItemsLayout>
+                <GridItemsLayout x:Name="BooksLayout"
+                                 Orientation="Vertical"
+                                 Span="2"
+                                 HorizontalItemSpacing="18"
+                                 VerticalItemSpacing="24" />
+            </CollectionView.ItemsLayout>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="models:LibraryBookItem">
+                    <Border Stroke="#2A3038"
+                            Background="#1A1E24"
+                            StrokeThickness="1"
+                            StrokeShape="RoundRectangle 14"
+                            Padding="10">
+                        <Border.Triggers>
+                            <DataTrigger TargetType="Border"
+                                         Binding="{Binding IsSelected}"
+                                         Value="True">
+                                <Setter Property="Stroke" Value="#5BD6B5" />
+                                <Setter Property="Background" Value="#16302A" />
+                                <Setter Property="StrokeThickness" Value="2" />
+                            </DataTrigger>
+                        </Border.Triggers>
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=ViewModel.OpenDetailsCommand, x:DataType=views:LibraryPage}"
+                                                  CommandParameter="{Binding}" />
+                        </Border.GestureRecognizers>
+                        <Grid RowDefinitions="{OnIdiom Phone='300,Auto,Auto', Default='360,Auto,Auto'}" RowSpacing="9">
+                            <Grid Grid.Row="0">
+                                <Border Background="#0B0D10"
+                                        Stroke="#262C34"
+                                        StrokeThickness="1"
+                                        StrokeShape="RoundRectangle 8"
+                                        Padding="0">
+                                    <Image Source="{Binding CoverPath}"
+                                           Aspect="AspectFill"
+                                           HorizontalOptions="Fill"
+                                           VerticalOptions="Fill"
+                                           SemanticProperties.Description="{Binding Title}" />
+                                </Border>
+                                <Border HorizontalOptions="End"
+                                        VerticalOptions="Start"
+                                        Margin="8"
+                                        Padding="0"
+                                        WidthRequest="32"
+                                        HeightRequest="32"
+                                        StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 16"
+                                        Background="#236B5A"
+                                        IsVisible="{Binding Source={x:Reference Page}, Path=ViewModel.IsSelectionMode, x:DataType=views:LibraryPage}">
+                                    <Label Text="✓"
+                                           TextColor="White"
+                                           FontSize="20"
+                                           HorizontalTextAlignment="Center"
+                                           VerticalTextAlignment="Center"
+                                           IsVisible="{Binding IsSelected}" />
+                                </Border>
                             </Grid>
-                        </Border>
-                    </DataTemplate>
-                </CollectionView.ItemTemplate>
-                <CollectionView.EmptyView>
-                    <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="12">
-                        <Label Text="Your library is empty"
-                               FontSize="20"
-                               TextColor="#F2F5F8"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsLibraryEmpty}" />
-                        <Label Text="Added books will appear here."
-                               TextColor="#9AA5B5"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsLibraryEmpty}" />
-                        <Label Text="No books match your search"
-                               FontSize="20"
-                               TextColor="#F2F5F8"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsSearchEmpty}" />
-                        <Label Text="Try a different title or author."
-                               TextColor="#9AA5B5"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsSearchEmpty}" />
-                    </VerticalStackLayout>
-                </CollectionView.EmptyView>
-            </CollectionView>
-        </RefreshView>
+                            <Label Grid.Row="1"
+                                   Text="{Binding Title}"
+                                   FontAttributes="Bold"
+                                   FontSize="16"
+                                   TextColor="#F2F5F8"
+                                   LineBreakMode="TailTruncation"
+                                   MaxLines="2" />
+                            <Label Grid.Row="2"
+                                   Text="{Binding Author}"
+                                   TextColor="#9AA5B5"
+                                   FontSize="13"
+                                   LineBreakMode="TailTruncation"
+                                   MaxLines="1" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+            <CollectionView.EmptyView>
+                <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="12">
+                    <Label Text="Your library is empty"
+                           FontSize="20"
+                           TextColor="#F2F5F8"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsLibraryEmpty}" />
+                    <Label Text="Added books will appear here."
+                           TextColor="#9AA5B5"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsLibraryEmpty}" />
+                    <Label Text="No books match your search"
+                           FontSize="20"
+                           TextColor="#F2F5F8"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsSearchEmpty}" />
+                    <Label Text="Try a different title or author."
+                           TextColor="#9AA5B5"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsSearchEmpty}" />
+                </VerticalStackLayout>
+            </CollectionView.EmptyView>
+        </CollectionView>
 
         <!-- Import progress overlay -->
         <Grid Grid.RowSpan="4"

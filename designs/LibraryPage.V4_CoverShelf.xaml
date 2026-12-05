@@ -104,102 +104,99 @@
                LineBreakMode="WordWrap" />
 
         <!-- Cover shelf -->
-        <RefreshView Grid.Row="3"
-                     IsRefreshing="{Binding IsRefreshing}"
-                     Command="{Binding LoadCommand}">
-            <CollectionView x:Name="BooksCollection"
-                            ItemsSource="{Binding VisibleBooks}"
-                            SelectionMode="None"
-                            ItemSizingStrategy="MeasureAllItems">
-                <CollectionView.ItemsLayout>
-                    <GridItemsLayout x:Name="BooksLayout"
-                                     Orientation="Vertical"
-                                     Span="3"
-                                     HorizontalItemSpacing="16"
-                                     VerticalItemSpacing="26" />
-                </CollectionView.ItemsLayout>
-                <CollectionView.ItemTemplate>
-                    <DataTemplate x:DataType="models:LibraryBookItem">
-                        <VerticalStackLayout Spacing="8">
-                            <Grid>
-                                <Border x:Name="ShelfCover"
-                                        Background="{AppThemeBinding Light={StaticResource LibraryCoverLight}, Dark={StaticResource LibraryCoverDark}}"
-                                        Stroke="Transparent"
-                                        StrokeThickness="2"
-                                        StrokeShape="RoundRectangle 8"
-                                        HeightRequest="260">
-                                    <Image Source="{Binding CoverPath}"
-                                           Aspect="AspectFill"
-                                           HorizontalOptions="Fill"
-                                           VerticalOptions="Fill"
-                                           SemanticProperties.Description="{Binding Title}" />
-                                </Border>
-                                <Border HorizontalOptions="End"
-                                        VerticalOptions="Start"
-                                        Margin="8"
-                                        Padding="0"
-                                        WidthRequest="30"
-                                        HeightRequest="30"
-                                        StrokeThickness="0"
-                                        StrokeShape="RoundRectangle 15"
-                                        Background="{StaticResource LibraryAccent}"
-                                        IsVisible="{Binding Source={x:Reference Page}, Path=ViewModel.IsSelectionMode, x:DataType=views:LibraryPage}">
-                                    <Label Text="✓"
-                                           TextColor="White"
-                                           FontSize="18"
-                                           HorizontalTextAlignment="Center"
-                                           VerticalTextAlignment="Center"
-                                           IsVisible="{Binding IsSelected}" />
-                                </Border>
-                            </Grid>
-                            <Label Text="{Binding Title}"
-                                   FontAttributes="Bold"
-                                   FontSize="14"
-                                   LineBreakMode="TailTruncation"
-                                   MaxLines="2" />
-                            <Label Text="{Binding Author}"
-                                   TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
-                                   FontSize="12"
-                                   LineBreakMode="TailTruncation"
-                                   MaxLines="1" />
-                        </VerticalStackLayout>
-                        <DataTemplate.Triggers>
-                            <DataTrigger TargetType="DataTemplate"
-                                         Binding="{Binding IsSelected}"
-                                         Value="True">
-                                <Setter TargetName="ShelfCover"
-                                        Property="Stroke"
-                                        Value="{StaticResource LibrarySelectionStroke}" />
-                            </DataTrigger>
-                        </DataTemplate.Triggers>
-                        <VerticalStackLayout.GestureRecognizers>
-                            <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=ViewModel.OpenDetailsCommand, x:DataType=views:LibraryPage}"
-                                                  CommandParameter="{Binding}" />
-                        </VerticalStackLayout.GestureRecognizers>
-                    </DataTemplate>
-                </CollectionView.ItemTemplate>
-                <CollectionView.EmptyView>
-                    <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="12">
-                        <Label Text="Your library is empty"
-                               FontSize="20"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsLibraryEmpty}" />
-                        <Label Text="Added books will appear here."
+        <CollectionView Grid.Row="3"
+                        x:Name="BooksCollection"
+                        ItemsSource="{Binding VisibleBooks}"
+                        SelectionMode="None"
+                        ItemSizingStrategy="MeasureAllItems">
+            <CollectionView.ItemsLayout>
+                <GridItemsLayout x:Name="BooksLayout"
+                                 Orientation="Vertical"
+                                 Span="3"
+                                 HorizontalItemSpacing="16"
+                                 VerticalItemSpacing="26" />
+            </CollectionView.ItemsLayout>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="models:LibraryBookItem">
+                    <VerticalStackLayout Spacing="8">
+                        <Grid>
+                            <Border x:Name="ShelfCover"
+                                    Background="{AppThemeBinding Light={StaticResource LibraryCoverLight}, Dark={StaticResource LibraryCoverDark}}"
+                                    Stroke="Transparent"
+                                    StrokeThickness="2"
+                                    StrokeShape="RoundRectangle 8"
+                                    HeightRequest="260">
+                                <Image Source="{Binding CoverPath}"
+                                       Aspect="AspectFill"
+                                       HorizontalOptions="Fill"
+                                       VerticalOptions="Fill"
+                                       SemanticProperties.Description="{Binding Title}" />
+                            </Border>
+                            <Border HorizontalOptions="End"
+                                    VerticalOptions="Start"
+                                    Margin="8"
+                                    Padding="0"
+                                    WidthRequest="30"
+                                    HeightRequest="30"
+                                    StrokeThickness="0"
+                                    StrokeShape="RoundRectangle 15"
+                                    Background="{StaticResource LibraryAccent}"
+                                    IsVisible="{Binding Source={x:Reference Page}, Path=ViewModel.IsSelectionMode, x:DataType=views:LibraryPage}">
+                                <Label Text="✓"
+                                       TextColor="White"
+                                       FontSize="18"
+                                       HorizontalTextAlignment="Center"
+                                       VerticalTextAlignment="Center"
+                                       IsVisible="{Binding IsSelected}" />
+                            </Border>
+                        </Grid>
+                        <Label Text="{Binding Title}"
+                               FontAttributes="Bold"
+                               FontSize="14"
+                               LineBreakMode="TailTruncation"
+                               MaxLines="2" />
+                        <Label Text="{Binding Author}"
                                TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsLibraryEmpty}" />
-                        <Label Text="No books match your search"
-                               FontSize="20"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsSearchEmpty}" />
-                        <Label Text="Try a different title or author."
-                               TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsSearchEmpty}" />
+                               FontSize="12"
+                               LineBreakMode="TailTruncation"
+                               MaxLines="1" />
                     </VerticalStackLayout>
-                </CollectionView.EmptyView>
-            </CollectionView>
-        </RefreshView>
+                    <DataTemplate.Triggers>
+                        <DataTrigger TargetType="DataTemplate"
+                                     Binding="{Binding IsSelected}"
+                                     Value="True">
+                            <Setter TargetName="ShelfCover"
+                                    Property="Stroke"
+                                    Value="{StaticResource LibrarySelectionStroke}" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                    <VerticalStackLayout.GestureRecognizers>
+                        <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=ViewModel.OpenDetailsCommand, x:DataType=views:LibraryPage}"
+                                              CommandParameter="{Binding}" />
+                    </VerticalStackLayout.GestureRecognizers>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+            <CollectionView.EmptyView>
+                <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="12">
+                    <Label Text="Your library is empty"
+                           FontSize="20"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsLibraryEmpty}" />
+                    <Label Text="Added books will appear here."
+                           TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsLibraryEmpty}" />
+                    <Label Text="No books match your search"
+                           FontSize="20"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsSearchEmpty}" />
+                    <Label Text="Try a different title or author."
+                           TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsSearchEmpty}" />
+                </VerticalStackLayout>
+            </CollectionView.EmptyView>
+        </CollectionView>
 
         <!-- Import progress overlay -->
         <Grid Grid.RowSpan="4"

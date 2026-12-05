@@ -105,105 +105,102 @@
                LineBreakMode="WordWrap" />
 
         <!-- Magazine rows -->
-        <RefreshView Grid.Row="3"
-                     IsRefreshing="{Binding IsRefreshing}"
-                     Command="{Binding LoadCommand}">
-            <CollectionView x:Name="BooksCollection"
-                            ItemsSource="{Binding VisibleBooks}"
-                            SelectionMode="None">
-                <CollectionView.ItemsLayout>
-                    <LinearItemsLayout x:Name="BooksLayout" Orientation="Vertical" />
-                </CollectionView.ItemsLayout>
-                <CollectionView.ItemTemplate>
-                    <DataTemplate x:DataType="models:LibraryBookItem">
-                        <Grid RowDefinitions="Auto,1" Padding="0,4">
-                            <Grid Grid.Row="0"
-                                  ColumnDefinitions="{OnIdiom Phone='140,Auto', Default='200,Auto'}"
-                                  ColumnSpacing="{OnIdiom Phone=16, Default=28}"
-                                  Padding="0,16"
-                                  Background="Transparent">
-                                <Grid.GestureRecognizers>
-                                    <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=ViewModel.OpenDetailsCommand, x:DataType=views:LibraryPage}"
-                                                          CommandParameter="{Binding}" />
-                                </Grid.GestureRecognizers>
-                                <Border Grid.Column="0"
-                                        Background="{AppThemeBinding Light={StaticResource LibraryCoverLight}, Dark={StaticResource LibraryCoverDark}}"
-                                        Stroke="{AppThemeBinding Light={StaticResource LibraryCardStrokeLight}, Dark={StaticResource LibraryCardStrokeDark}}"
-                                        StrokeThickness="1"
-                                        StrokeShape="RoundRectangle 6"
-                                        WidthRequest="{OnIdiom Phone=140, Default=200}"
-                                        HeightRequest="{OnIdiom Phone=196, Default=280}">
-                                        <Image Source="{Binding CoverPath}"
-                                               Aspect="AspectFill"
-                                               HorizontalOptions="Fill"
-                                               VerticalOptions="Fill"
-                                               SemanticProperties.Description="{Binding Title}" />
-                                    </Border>
+        <CollectionView Grid.Row="3"
+                        x:Name="BooksCollection"
+                        ItemsSource="{Binding VisibleBooks}"
+                        SelectionMode="None">
+            <CollectionView.ItemsLayout>
+                <LinearItemsLayout x:Name="BooksLayout" Orientation="Vertical" />
+            </CollectionView.ItemsLayout>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="models:LibraryBookItem">
+                    <Grid RowDefinitions="Auto,1" Padding="0,4">
+                        <Grid Grid.Row="0"
+                              ColumnDefinitions="{OnIdiom Phone='140,Auto', Default='200,Auto'}"
+                              ColumnSpacing="{OnIdiom Phone=16, Default=28}"
+                              Padding="0,16"
+                              Background="Transparent">
+                            <Grid.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding Source={x:Reference Page}, Path=ViewModel.OpenDetailsCommand, x:DataType=views:LibraryPage}"
+                                                      CommandParameter="{Binding}" />
+                            </Grid.GestureRecognizers>
+                            <Border Grid.Column="0"
+                                    Background="{AppThemeBinding Light={StaticResource LibraryCoverLight}, Dark={StaticResource LibraryCoverDark}}"
+                                    Stroke="{AppThemeBinding Light={StaticResource LibraryCardStrokeLight}, Dark={StaticResource LibraryCardStrokeDark}}"
+                                    StrokeThickness="1"
+                                    StrokeShape="RoundRectangle 6"
+                                    WidthRequest="{OnIdiom Phone=140, Default=200}"
+                                    HeightRequest="{OnIdiom Phone=196, Default=280}">
+                                    <Image Source="{Binding CoverPath}"
+                                           Aspect="AspectFill"
+                                           HorizontalOptions="Fill"
+                                           VerticalOptions="Fill"
+                                           SemanticProperties.Description="{Binding Title}" />
+                                </Border>
 
-                                <Grid Grid.Column="1"
-                                      ColumnDefinitions="{OnIdiom Phone='Auto,*', Default='Auto,*'}"
-                                      ColumnSpacing="{OnIdiom Phone=12, Default=24}"
-                                      VerticalOptions="Center">
-                                    <VerticalStackLayout VerticalOptions="Center"
-                                                         Spacing="6">
-                                        <Label Text="{Binding Title}"
-                                               FontSize="{OnIdiom Phone=20, Default=28}"
-                                               FontAttributes="Bold"
-                                               LineBreakMode="CharacterWrap"
-                                               MaxLines="{OnIdiom Phone=2, Default=3}" />
-                                        <Label Text="{Binding Author}"
-                                               TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
-                                               FontSize="{OnIdiom Phone=14, Default=16}"
-                                               LineBreakMode="TailTruncation"
-                                               MaxLines="1" />
-                                    </VerticalStackLayout>
-                                    <Border Grid.Column="1"
-                                            HorizontalOptions="End"
-                                            VerticalOptions="Center"
-                                            Padding="0"
-                                            WidthRequest="30"
-                                            HeightRequest="30"
-                                            StrokeThickness="0"
-                                            StrokeShape="RoundRectangle 15"
-                                            Background="{StaticResource LibraryAccent}"
-                                            IsVisible="{Binding Source={x:Reference Page}, Path=ViewModel.IsSelectionMode, x:DataType=views:LibraryPage}">
-                                        <Label Text="✓"
-                                               TextColor="White"
-                                               FontSize="18"
-                                               HorizontalTextAlignment="Center"
-                                               VerticalTextAlignment="Center"
-                                               IsVisible="{Binding IsSelected}" />
-                                    </Border>
-                                </Grid>
+                            <Grid Grid.Column="1"
+                                  ColumnDefinitions="{OnIdiom Phone='Auto,*', Default='Auto,*'}"
+                                  ColumnSpacing="{OnIdiom Phone=12, Default=24}"
+                                  VerticalOptions="Center">
+                                <VerticalStackLayout VerticalOptions="Center"
+                                                     Spacing="6">
+                                    <Label Text="{Binding Title}"
+                                           FontSize="{OnIdiom Phone=20, Default=28}"
+                                           FontAttributes="Bold"
+                                           LineBreakMode="CharacterWrap"
+                                           MaxLines="{OnIdiom Phone=2, Default=3}" />
+                                    <Label Text="{Binding Author}"
+                                           TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
+                                           FontSize="{OnIdiom Phone=14, Default=16}"
+                                           LineBreakMode="TailTruncation"
+                                           MaxLines="1" />
+                                </VerticalStackLayout>
+                                <Border Grid.Column="1"
+                                        HorizontalOptions="End"
+                                        VerticalOptions="Center"
+                                        Padding="0"
+                                        WidthRequest="30"
+                                        HeightRequest="30"
+                                        StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 15"
+                                        Background="{StaticResource LibraryAccent}"
+                                        IsVisible="{Binding Source={x:Reference Page}, Path=ViewModel.IsSelectionMode, x:DataType=views:LibraryPage}">
+                                    <Label Text="✓"
+                                           TextColor="White"
+                                           FontSize="18"
+                                           HorizontalTextAlignment="Center"
+                                           VerticalTextAlignment="Center"
+                                           IsVisible="{Binding IsSelected}" />
+                                </Border>
                             </Grid>
-                            <BoxView Grid.Row="1"
-                                     HeightRequest="1"
-                                     Background="{AppThemeBinding Light={StaticResource LibraryCardStrokeLight}, Dark={StaticResource LibraryCardStrokeDark}}" />
                         </Grid>
-                    </DataTemplate>
-                </CollectionView.ItemTemplate>
-                <CollectionView.EmptyView>
-                    <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="12">
-                        <Label Text="Your library is empty"
-                               FontSize="20"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsLibraryEmpty}" />
-                        <Label Text="Added books will appear here."
-                               TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsLibraryEmpty}" />
-                        <Label Text="No books match your search"
-                               FontSize="20"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsSearchEmpty}" />
-                        <Label Text="Try a different title or author."
-                               TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
-                               HorizontalOptions="Center"
-                               IsVisible="{Binding IsSearchEmpty}" />
-                    </VerticalStackLayout>
-                </CollectionView.EmptyView>
-            </CollectionView>
-        </RefreshView>
+                        <BoxView Grid.Row="1"
+                                 HeightRequest="1"
+                                 Background="{AppThemeBinding Light={StaticResource LibraryCardStrokeLight}, Dark={StaticResource LibraryCardStrokeDark}}" />
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+            <CollectionView.EmptyView>
+                <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="12">
+                    <Label Text="Your library is empty"
+                           FontSize="20"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsLibraryEmpty}" />
+                    <Label Text="Added books will appear here."
+                           TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsLibraryEmpty}" />
+                    <Label Text="No books match your search"
+                           FontSize="20"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsSearchEmpty}" />
+                    <Label Text="Try a different title or author."
+                           TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}"
+                           HorizontalOptions="Center"
+                           IsVisible="{Binding IsSearchEmpty}" />
+                </VerticalStackLayout>
+            </CollectionView.EmptyView>
+        </CollectionView>
 
         <!-- Import progress overlay -->
         <Grid Grid.RowSpan="4"
