@@ -78,28 +78,6 @@ iframe {
     background-color: transparent;
 }
 
-/* Apply margins only on non-Windows platforms */
-@supports selector(:root) {
-    /* This is just to ensure the rule is applied in modern browsers */
-    body:not(.windows-platform) {
-        margin-left: 0;
-        margin-right: 0;
-    }
-    
-    iframe:not(.windows-platform) {
-        width: 100%;
-    }
-    
-    body.windows-platform {
-        margin-left: 0;
-        margin-right: 0;
-    }
-    
-    iframe.windows-platform {
-        width: 100%;
-    }
-}
-
 html,
 body.reader-body {
     width: 100%;

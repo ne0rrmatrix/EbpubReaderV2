@@ -48,10 +48,9 @@ The repository points at the maintainer's Firebase project (`displaybook-sync`),
 
    `firebase login` signs in to the Google account that owns the project; `firebase use --add` picks your project and gives it a local alias, so later commands target it instead of the maintainer's.
 
-7. Set your project id and database URL in `src/DisplayBook.App/Services/Sync/FirebaseOptions.cs`:
+7. Set your database URL in `src/DisplayBook.App/Services/Sync/FirebaseOptions.cs`:
 
    ```csharp
-   public const string ProjectId = "your-project-id";
    public const string DatabaseUrl = "https://your-project-id-default-rtdb.firebaseio.com";
    ```
 

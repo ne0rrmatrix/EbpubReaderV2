@@ -286,13 +286,10 @@ public sealed class OpdsParserService(HttpClient httpClient) : IOpdsParserServic
 		}
 
 		Link? next = feed.GetNextLink();
-		Link? prev = feed.GetPrevLink();
 		feed.Pagination = new PaginationInfo
 		{
 			HasNext = next is not null,
-			HasPrevious = prev is not null,
-			NextUrl = next?.Href,
-			PreviousUrl = prev?.Href
+			NextUrl = next?.Href
 		};
 	}
 

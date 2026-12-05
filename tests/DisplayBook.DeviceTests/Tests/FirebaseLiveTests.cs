@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace DisplayBook.DeviceTests.Tests;
 
 /// <summary>
-/// Sign-in and reading-position sync against the real Firebase project (<see cref="FirebaseOptions.ProjectId"/>),
+/// Sign-in and reading-position sync against the real Firebase project (<see cref="FirebaseOptions.DatabaseUrl"/>),
 /// where every other test uses <see cref="FakeFirebase"/> or stubbed HTTP. These check that the project still
 /// works the way the app expects: email/password sign-in is enabled, tokens refresh, positions round-trip through
 /// the Realtime Database and reach a device that's watching, and database.rules.json keeps each user's positions

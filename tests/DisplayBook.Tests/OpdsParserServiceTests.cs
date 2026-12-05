@@ -216,7 +216,6 @@ public class OpdsParserServiceTests
 		OpdsFeed feed = OpdsParserService.ParseFeedFromBytes(atomCatalog, "http://calibre.local:8080/")!;
 		Assert.NotNull(feed.Pagination);
 		Assert.True(feed.Pagination!.HasNext);
-		Assert.False(feed.Pagination.HasPrevious);
 		Assert.Equal("http://calibre.local:8080/?page=1", feed.Pagination.NextUrl);
 	}
 
