@@ -54,6 +54,8 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 		Reader.ThemeChanged += OnReaderThemeChanged;
 #endif
 		SubscribeToWindowLifecycle();
+		viewModel.SyncedPositionAccepted += OnSyncedPositionAccepted;
+		viewModel.WatchRemotePosition();
 	}
 
 	protected override void OnDisappearing()
@@ -62,6 +64,8 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 		Reader.ExitRequested -= OnExitRequested;
 		Reader.ChromeVisibilityChanged -= OnReaderChromeVisibilityChanged;
 		UnsubscribeFromWindowLifecycle();
+		viewModel.StopWatchingRemotePosition();
+		viewModel.SyncedPositionAccepted -= OnSyncedPositionAccepted;
 		this.On<iOS>().SetPrefersStatusBarHidden(StatusBarHiddenMode.Default);
 #if ANDROID
 		Reader.ThemeChanged -= OnReaderThemeChanged;
@@ -150,6 +154,24 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 		catch (Exception exception)
 		{
 			logger.LogError(exception, "Could not check for a newer synced reading position.");
+		}
+	}
+
+	/// <summary>
+	/// The user accepted a position another device synced while this one had the book open (see
+	/// ReaderViewModel.WatchRemotePosition): move the reader there.
+	/// </summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "S1172:Unused method parameters should be removed", Justification = "It is an event handler")]
+	async void OnSyncedPositionAccepted(object? sender, EpubLocator locator)
+	{
+		try
+		{
+			logger.LogInformation("Moving to a reading position synced from another device.");
+			await Reader.SetLocatorAsync(locator);
+		}
+		catch (Exception exception)
+		{
+			logger.LogError(exception, "Could not move to the synced reading position.");
 		}
 	}
 

@@ -32,9 +32,9 @@ Copy-Item .\src\DisplayBook.App\Secrets.local.props.example .\src\DisplayBook.Ap
 
 ## Firebase Web API key
 
-Signing in (Settings page) talks to Firebase Authentication and Firestore over REST, which needs the Firebase project's **Web API key**. The project id is in `src/DisplayBook.App/Services/Sync/FirebaseOptions.cs`; the key is not in the repository, so a fresh clone can't sign in until you supply one. To use your own Firebase project, see [Cross-device sync](sync.md#setting-up-your-own-firebase-project).
+Signing in (Settings page) talks to Firebase Authentication over REST, which needs the Firebase project's **Web API key**. (Syncing positions with the Realtime Database uses the signed-in user's token instead.) The project id is in `src/DisplayBook.App/Services/Sync/FirebaseOptions.cs`; the key is not in the repository, so a fresh clone can't sign in until you supply one. To use your own Firebase project, see [Cross-device sync](sync.md#setting-up-your-own-firebase-project).
 
-The key is supplied **base64-encoded**. That only keeps automated secret scanners from flagging it on every commit; it isn't encryption. A Firebase Web API key identifies the project rather than granting access: Firestore security rules and Firebase Authentication control access. Restrict the key in the Google Cloud Console (**APIs & Services → Credentials**) to the Identity Toolkit API and the Cloud Firestore API.
+The key is supplied **base64-encoded**. That only keeps automated secret scanners from flagging it on every commit; it isn't encryption. A Firebase Web API key identifies the project rather than granting access: the Realtime Database's rules and Firebase Authentication control access. Restrict the key in the Google Cloud Console (**APIs & Services → Credentials**) to the Identity Toolkit API and the Token Service API.
 
 Encode it:
 

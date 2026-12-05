@@ -1,0 +1,21 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "positions": {
+          "$contentHash": {
+            ".validate": "newData.hasChildren(['resourceHref', 'charOffset', 'page', 'pageCount', 'updatedAt'])",
+            "resourceHref": { ".validate": "newData.isString() && newData.val().length > 0" },
+            "charOffset": { ".validate": "newData.isNumber()" },
+            "page": { ".validate": "newData.isNumber()" },
+            "pageCount": { ".validate": "newData.isNumber()" },
+            "updatedAt": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}

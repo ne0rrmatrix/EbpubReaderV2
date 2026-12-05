@@ -16,7 +16,7 @@ namespace DisplayBook.DeviceTests.Tests.Pages;
 /// The reader end to end: the real ReaderPage in the app shell, its EpubReaderView hosting the
 /// real WebView and JavaScript reader, and the bridge between them. Bridge messages are sent from
 /// JavaScript exactly the way the reader sends them, by navigating to displaybook://bridge.
-/// Synced reading positions come from the fake Firebase server.
+/// Synced reading positions come from the fake Realtime Database (FakeRealtimeDatabase).
 /// </summary>
 [Category(TestCategory.ReaderPage)]
 public class ReaderPageTests : AppDataTest
@@ -297,10 +297,11 @@ public class ReaderPageTests : AppDataTest
 		Assert.False(open.Reader.FindByName<View>("LoadingOverlay").IsVisible);
 	}
 
-	// --- Synced reading positions (signed in against the fake Firebase server) ---
+	// --- Synced reading positions (signed in against the fake Firebase server and Realtime Database) ---
 
 	static async Task SignInAsync()
 	{
+		FakeRealtimeDatabase.Serve();
 		FakeNetwork.Firebase.On(
 			request => request.RequestUri!.AbsoluteUri.Contains("accounts:signInWithPassword", StringComparison.Ordinal),
 			_ => FakeServer.Text(HttpStatusCode.OK, """{ "idToken": "id-1", "refreshToken": "refresh-1", "localId": "user-1", "expiresIn": "3600" }"""));
@@ -308,17 +309,6 @@ public class ReaderPageTests : AppDataTest
 		Assert.True(result.Succeeded, result.ErrorMessage);
 	}
 
-	static void ServeRemotePosition(string resourceHref, DateTimeOffset updatedAt) =>
-		FakeNetwork.Firebase.On(
-			request => request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.Contains("/positions/", StringComparison.Ordinal),
-			_ => FakeServer.Text(HttpStatusCode.OK, $$"""
-				{ "fields": {
-					"resourceHref": { "stringValue": "{{resourceHref}}" },
-					"charOffset": { "integerValue": "0" },
-					"page": { "integerValue": "0" },
-					"pageCount": { "integerValue": "1" },
-					"updatedAt": { "timestampValue": "{{updatedAt.UtcDateTime:O}}" } } }
-				"""));
 
 	[UIFact]
 	public async Task SyncedPosition_NewerOnAnotherDevice_AdvancesWhenAccepted()
@@ -326,7 +316,7 @@ public class ReaderPageTests : AppDataTest
 		await SignInAsync();
 		BookSummary book = await ImportBookAsync();
 		await TestApp.GetService<IBookCatalogService>().SaveLocatorAsync(book.Id, Chapter(1), 0, 1);
-		ServeRemotePosition(Chapter(3), DateTimeOffset.UtcNow.AddHours(1));
+		FakeRealtimeDatabase.SetPosition(book.ContentHash, Chapter(3), DateTimeOffset.UtcNow.AddHours(1));
 		TestDialogs.AnswerNextAlert(accept: true);
 
 		OpenReader open = await OpenAsync(book);
@@ -341,7 +331,7 @@ public class ReaderPageTests : AppDataTest
 		await SignInAsync();
 		BookSummary book = await ImportBookAsync();
 		await TestApp.GetService<IBookCatalogService>().SaveLocatorAsync(book.Id, Chapter(2), 0, 1);
-		ServeRemotePosition(Chapter(4), DateTimeOffset.UtcNow.AddDays(-1));
+		FakeRealtimeDatabase.SetPosition(book.ContentHash, Chapter(4), DateTimeOffset.UtcNow.AddDays(-1));
 
 		OpenReader open = await OpenAsync(book);
 
@@ -354,7 +344,7 @@ public class ReaderPageTests : AppDataTest
 	{
 		await SignInAsync();
 		BookSummary book = await ImportBookAsync();
-		ServeRemotePosition(Chapter(2), DateTimeOffset.UtcNow.AddHours(-1));
+		FakeRealtimeDatabase.SetPosition(book.ContentHash, Chapter(2), DateTimeOffset.UtcNow.AddHours(-1));
 
 		OpenReader open = await OpenAsync(book);
 
@@ -369,7 +359,8 @@ public class ReaderPageTests : AppDataTest
 		OpenReader open = await OpenAsync(await ImportBookAsync());
 		LoseFocus(open.Page);
 
-		ServeRemotePosition(Chapter(4), DateTimeOffset.UtcNow.AddHours(1));
+		// Saved while this device was in the background, where its stream was down: only the refocus check sees it.
+		FakeRealtimeDatabase.SetPosition(open.Book.ContentHash, Chapter(4), DateTimeOffset.UtcNow.AddHours(1), streamIt: false);
 		TestDialogs.AnswerNextAlert(accept: true);
 		RegainFocus(open.Page);
 
@@ -384,10 +375,55 @@ public class ReaderPageTests : AppDataTest
 	}
 
 	[UIFact]
+	public async Task SyncedPosition_ChangedOnAnotherDeviceWhileOpen_JumpsWhenAccepted()
+	{
+		await SignInAsync();
+		OpenReader open = await OpenAsync(await ImportBookAsync());
+		TestDialogs.AnswerNextAlert(accept: true);
+
+		// No refocus: the reader's watch on the position brings it in while the book is open.
+		FakeRealtimeDatabase.SetPosition(open.Book.ContentHash, Chapter(3), DateTimeOffset.UtcNow.AddMinutes(1));
+
+		await Wait.UntilAsync(() => open.ViewModel.Locator.ResourceHref == Chapter(3), "the reader to jump to the synced position", readerTimeout);
+		Assert.Equal("Continue from another device?", Assert.Single(TestDialogs.Alerts).Title);
+	}
+
+	[UIFact]
+	public async Task SyncedPosition_ChangedOnAnotherDeviceWhileOpen_StaysWhenDeclined()
+	{
+		await SignInAsync();
+		OpenReader open = await OpenAsync(await ImportBookAsync());
+		TestDialogs.AnswerNextAlert(accept: false);
+
+		FakeRealtimeDatabase.SetPosition(open.Book.ContentHash, Chapter(3), DateTimeOffset.UtcNow.AddMinutes(1));
+
+		await Wait.UntilAsync(() => TestDialogs.Alerts.Count == 1, "the synced position to be offered", readerTimeout);
+		Assert.Equal(Chapter(1), open.ViewModel.Locator.ResourceHref);
+	}
+
+	[UIFact]
+	public async Task ReadingPosition_PushedFromThisDevice_IsNotOfferedBack()
+	{
+		await SignInAsync();
+		OpenReader open = await OpenAsync(await ImportBookAsync());
+
+		await open.Reader.SetLocatorAsync(new EpubLocator(Chapter(2), 0, 1));
+
+		// The push (after the reader's debounce) comes straight back through the watch, as the database streams
+		// every change to every watcher, this device included.
+		await Wait.UntilAsync(
+			() => FakeRealtimeDatabase.GetPosition(open.Book.ContentHash)?.Contains(Chapter(2), StringComparison.Ordinal) == true,
+			"the position to be pushed",
+			readerTimeout);
+		await Task.Delay(1000);
+		Assert.Empty(TestDialogs.Alerts);
+		Assert.Equal(Chapter(2), open.ViewModel.Locator.ResourceHref);
+	}
+
+	[UIFact]
 	public async Task ReadingPosition_IsPushedWhenLeavingTheReader()
 	{
 		await SignInAsync();
-		FakeNetwork.Firebase.On(request => request.Method == HttpMethod.Patch, _ => FakeServer.Text(HttpStatusCode.OK, "{}"));
 		OpenReader open = await OpenAsync(await ImportBookAsync());
 		await open.Reader.SetLocatorAsync(new EpubLocator(Chapter(2), 0, 1));
 		await Wait.UntilAsync(() => open.ViewModel.Locator.ResourceHref == Chapter(2), "the reader to move to chapter 2", readerTimeout);
@@ -396,8 +432,10 @@ public class ReaderPageTests : AppDataTest
 		await TestApp.WaitForPageAsync<LibraryPage>();
 
 		await Wait.UntilAsync(
-			() => FakeNetwork.Firebase.Requests.Any(request => request.Method == HttpMethod.Patch && request.Body!.Contains(Chapter(2), StringComparison.Ordinal)),
-			"the position to be pushed to Firestore");
-		Assert.Contains($"/positions/{open.Book.ContentHash}", FakeNetwork.Firebase.Requests.Last(request => request.Method == HttpMethod.Patch).Url);
+			() => FakeRealtimeDatabase.GetPosition(open.Book.ContentHash)?.Contains(Chapter(2), StringComparison.Ordinal) == true,
+			"the position to be pushed to the Realtime Database");
+		Assert.Contains(
+			$"/users/{FakeRealtimeDatabase.UserId}/positions/{open.Book.ContentHash}.json",
+			FakeNetwork.Firebase.Requests.Last(request => request.Method == HttpMethod.Put).Url);
 	}
 }

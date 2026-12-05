@@ -13,15 +13,15 @@ namespace DisplayBook.DeviceTests.Tests;
 /// Sign-in and reading-position sync against the real Firebase project (<see cref="FirebaseOptions.ProjectId"/>),
 /// where every other test uses <see cref="FakeFirebase"/> or stubbed HTTP. These check that the project still
 /// works the way the app expects: email/password sign-in is enabled, tokens refresh, positions round-trip through
-/// Firestore, and firestore.rules keep each user's positions to that user. Each test signs up throwaway accounts
-/// and deletes them, and the positions they wrote, when it ends. Skipped without a Web API key, as on CI.
+/// the Realtime Database and reach a device that's watching, and database.rules.json keeps each user's positions
+/// to that user. Each test signs up throwaway accounts and deletes them, and the positions they wrote, when it
+/// ends. Skipped without a Web API key, as on CI.
 /// </summary>
 [Category(TestCategory.FirebaseLive)]
 public sealed class FirebaseLiveTests : AppDataTest
 {
 #pragma warning disable S1075 // The same endpoints FirebaseAuthService and PositionSyncService call.
 	const string identityToolkitUrl = "https://identitytoolkit.googleapis.com/v1/accounts";
-	const string documentsUrl = "https://firestore.googleapis.com/v1/projects/" + FirebaseOptions.ProjectId + "/databases/(default)/documents";
 #pragma warning restore S1075
 	const string password = "DisplayBook-test-1";
 
@@ -98,16 +98,27 @@ public sealed class FirebaseLiveTests : AppDataTest
 		return (json.RootElement.GetProperty("idToken").GetString()!, json.RootElement.GetProperty("localId").GetString()!);
 	}
 
+	static string PositionUrl(string userId, string contentHash, string? idToken) =>
+		$"{FirebaseOptions.DatabaseUrl}/users/{userId}/positions/{contentHash}.json" + (idToken is null ? string.Empty : $"?auth={idToken}");
+
 	static async Task<HttpStatusCode> GetPositionStatusAsync(string? idToken, string userId, string contentHash)
 	{
-		using HttpRequestMessage request = new(HttpMethod.Get, $"{documentsUrl}/users/{userId}/positions/{contentHash}");
-		if (idToken is not null)
-		{
-			request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", idToken);
-		}
-
-		using HttpResponseMessage response = await http.SendAsync(request);
+		using HttpResponseMessage response = await http.GetAsync(PositionUrl(userId, contentHash, idToken));
 		return response.StatusCode;
+	}
+
+	/// <summary>Counts the requests a client sends, to tell a stream that stayed open from one that reconnected.</summary>
+	sealed class CountingHandler() : DelegatingHandler(new HttpClientHandler())
+	{
+		int count;
+
+		public int Count => count;
+
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+		{
+			Interlocked.Increment(ref count);
+			return base.SendAsync(request, cancellationToken);
+		}
 	}
 
 	/// <summary>Deletes the account's positions, then the account. A failure fails the test: it would leave the account behind.</summary>
@@ -128,9 +139,7 @@ public sealed class FirebaseLiveTests : AppDataTest
 
 		foreach (string contentHash in account.ContentHashes)
 		{
-			using HttpRequestMessage delete = new(HttpMethod.Delete, $"{documentsUrl}/users/{userId}/positions/{contentHash}");
-			delete.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", idToken);
-			using HttpResponseMessage deleted = await http.SendAsync(delete);
+			using HttpResponseMessage deleted = await http.DeleteAsync(PositionUrl(userId, contentHash, idToken));
 			Assert.True(deleted.IsSuccessStatusCode, $"Could not delete the test position {contentHash}: {deleted.StatusCode}");
 		}
 
@@ -247,9 +256,44 @@ public sealed class FirebaseLiveTests : AppDataTest
 		(string ownerToken, _) = await SignInDirectlyAsync(owner.Email);
 
 		Assert.Equal(HttpStatusCode.OK, await GetPositionStatusAsync(ownerToken, ownerId, contentHash));
-		Assert.Equal(HttpStatusCode.Forbidden, await GetPositionStatusAsync(otherToken, ownerId, contentHash));
-		Assert.Equal(HttpStatusCode.Forbidden, await GetPositionStatusAsync(idToken: null, ownerId, contentHash));
+		Assert.Equal(HttpStatusCode.Unauthorized, await GetPositionStatusAsync(otherToken, ownerId, contentHash));
+		Assert.Equal(HttpStatusCode.Unauthorized, await GetPositionStatusAsync(idToken: null, ownerId, contentHash));
 		// The other user's own copy of the book has no position: positions aren't shared by content hash alone.
 		Assert.Null(await CreateSyncService(otherAuth).TryPullPositionAsync(contentHash));
+	}
+
+	[FirebaseLiveFact]
+	public async Task ReadingPosition_PushedOnOneDevice_ReachesAnotherThatIsWatching()
+	{
+		TestAccount account = NewAccount();
+		string contentHash = NewContentHash();
+		account.ContentHashes.Add(contentHash);
+		PositionSyncService firstDevice = CreateSyncService(await SignedUpAsync(account));
+
+		// The other device watches with a client whose timeout is shorter than the wait below, as the app's sync client
+		// has one (20 seconds): the stream has to outlive it rather than be cut off and reconnect.
+		FirebaseAuthService otherAuth = CreateAuthService();
+		await otherAuth.InitializeAsync();
+		Assert.True((await otherAuth.SignInAsync(account.Email, password)).Succeeded);
+		CountingHandler counting = new();
+		using HttpClient shortTimeout = new(counting) { Timeout = TimeSpan.FromSeconds(5) };
+		using PositionSyncService otherDevice = new(shortTimeout, otherAuth, NullLogger<PositionSyncService>.Instance);
+		TaskCompletionSource<RemoteReadingPosition> received = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		using (otherDevice.WatchPosition(contentHash, position =>
+		{
+			received.TrySetResult(position);
+			return Task.CompletedTask;
+		}))
+		{
+			await Task.Delay(TimeSpan.FromSeconds(8));
+			DateTimeOffset updatedAt = DateTimeOffset.UtcNow;
+			await PushAsync(firstDevice, contentHash, "OEBPS/Text/ch3.xhtml", 77, updatedAt);
+
+			RemoteReadingPosition position = await received.Task.WaitAsync(TimeSpan.FromSeconds(30));
+			Assert.Equal(("OEBPS/Text/ch3.xhtml", 77, 2, 9), (position.ResourceHref, position.CharOffset, position.Page, position.PageCount));
+			Assert.InRange(position.UpdatedAt, updatedAt.AddSeconds(-1), updatedAt.AddSeconds(1));
+			Assert.Equal(1, counting.Count);
+		}
 	}
 }
