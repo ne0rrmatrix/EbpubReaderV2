@@ -1,5 +1,30 @@
 import { test, expect, payload, spine } from "./support/reader.js";
 
+/** Does `action` and returns the position the reader reports after it (the newest one that matches). */
+async function locationAfter(reader, action, predicate = () => true) {
+    const before = reader.messages.length;
+    await action();
+    const matches = () => reader.messages.slice(before).filter((message) => message.type === "locationChanged" && predicate(message.payload));
+    await expect.poll(() => matches().length, { message: "locationChanged" }).toBeGreaterThan(0);
+    return matches().at(-1).payload;
+}
+
+/** Pages through a chapter from its start, returning each page's reported position and its first character on screen. */
+async function readThroughChapter(reader, href) {
+    let position = await locationAfter(reader, () => reader.call("setLocator", href, 0, -1),
+        (location) => location.resourceHref === href && location.page === 0);
+    const positions = [];
+    for (;;) {
+        positions.push({ ...position, firstOnScreen: (await reader.visibleCharacters()).first });
+        if (position.page >= position.pageCount - 1) {
+            return positions;
+        }
+        const next = position.page + 1;
+        position = await locationAfter(reader, () => reader.frame.locator("body").press("ArrowRight"),
+            (location) => location.resourceHref === href && location.page === next);
+    }
+}
+
 test.describe("booting", () => {
     test("reports shellReady and starts with the toolbar hidden", async ({ reader }) => {
         await reader.open();
@@ -419,20 +444,26 @@ test.describe("positions from the app", () => {
     });
 
     // The same, with the position captured on a narrow device (a tablet) and applied on a wide one (a desktop window
-    // with two columns), as when it's synced from one to the other.
-    test("setLocator opens a last page captured in a different layout near the chapter's end", async ({ reader }) => {
+    // with two columns), as when it's synced from one to the other: it opens the page showing where the tablet's last
+    // page starts. Here that's the spread before the last, which has all but the chapter's final line.
+    test("setLocator opens a last page captured in a different layout where its text is", async ({ reader }) => {
         await reader.page.setViewportSize({ width: 420, height: 800 });
         await reader.call("setLocator", spine[1].href, 0, -1);
         await reader.frame.locator("body").press("End");
         const end = await reader.waitForMessage("locationChanged", (location) =>
             location.resourceHref === spine[1].href && location.page === location.pageCount - 1 && location.pageCount > 1);
+        const { first: lastPageStart } = await reader.visibleCharacters();
         await reader.page.setViewportSize({ width: 1400, height: 800 });
         await reader.call("setLocator", spine[2].href, 0, -1);
         await expect(reader.location()).toHaveText(/^Chapter Two · Page 1 of/u);
 
-        await reader.call("setLocator", spine[1].href, end.payload.page, end.payload.charOffset);
+        const opened = await locationAfter(reader, () => reader.call("setLocator", spine[1].href, end.payload.page, end.payload.charOffset),
+            (location) => location.resourceHref === spine[1].href);
 
-        await expect(reader.location()).toHaveText(/^Chapter One · Page (\d+) of \1$/u);
+        expect(opened.page).toBeGreaterThan(0);
+        const { first, last } = await reader.visibleCharacters();
+        expect(lastPageStart).toBeGreaterThanOrEqual(first);
+        expect(lastPageStart).toBeLessThanOrEqual(last);
     });
 
     // The app syncs only the user's moves: where the reader arrives because the app sent it isn't a new position.
@@ -445,6 +476,44 @@ test.describe("positions from the app", () => {
 
         const moved = await reader.waitForMessage("locationChanged", (location) => location.resourceHref === spine[2].href && location.page === 1);
         expect(moved.payload.setByApp).toBe(false);
+    });
+
+    // A position is the first character on the page, so another device, whatever its page size, opens the page of its
+    // own layout that shows the text the reader had reached. The last page, only partly filled, too.
+    test("positions report the first character on the page", async ({ reader }) => {
+        await reader.page.setViewportSize({ width: 420, height: 800 });
+
+        for (const position of await readThroughChapter(reader, spine[2].href)) {
+            expect(position.charOffset).toBe(position.firstOnScreen);
+        }
+    });
+
+    for (const [from, to] of [[{ width: 420, height: 800 }, { width: 1400, height: 800 }], [{ width: 1400, height: 800 }, { width: 420, height: 800 }]]) {
+        test(`a position from a ${from.width}px wide window opens the page of a ${to.width}px one that shows it`, async ({ reader }) => {
+            await reader.page.setViewportSize(from);
+            const positions = await readThroughChapter(reader, spine[2].href);
+            await locationAfter(reader, () => reader.page.setViewportSize(to), (location) => location.pageCount !== positions[0].pageCount);
+
+            for (const position of positions) {
+                await locationAfter(reader, () => reader.call("setLocator", position.resourceHref, position.page, position.charOffset),
+                    (location) => location.setByApp);
+                const { first, last } = await reader.visibleCharacters();
+                expect(position.firstOnScreen, `page ${position.page + 1} of ${position.pageCount}`).toBeGreaterThanOrEqual(first);
+                expect(position.firstOnScreen, `page ${position.page + 1} of ${position.pageCount}`).toBeLessThanOrEqual(last);
+            }
+        });
+    }
+
+    test("a position in the right-hand column of a spread opens that spread", async ({ reader }) => {
+        await reader.page.setViewportSize({ width: 1400, height: 800 });
+        await locationAfter(reader, () => reader.call("setLocator", spine[2].href, 0, -1), (location) => location.page === 0);
+        const { fromX: rightOfMiddle } = await reader.visibleCharacters(0.7);
+        expect(rightOfMiddle).not.toBeNull();
+        await locationAfter(reader, () => reader.call("setLocator", spine[2].href, 1, -1), (location) => location.page === 1);
+
+        const opened = await locationAfter(reader, () => reader.call("setLocator", spine[2].href, 1, rightOfMiddle));
+
+        expect(opened.page).toBe(0);
     });
 
     test("setLocator resolves a character offset", async ({ reader }) => {

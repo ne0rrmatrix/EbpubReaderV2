@@ -829,59 +829,103 @@
 
     // Device-independent reading position: a character offset into the CURRENT CHAPTER's text
     // (counted across all SHOW_TEXT nodes under its <section> in document order), independent of
-    // how the current device paginates the chapter into columns/pages. Sampled/resolved via the
-    // same Range API getSelectionInfo() already uses, just driven by caretRangeFromPoint instead
-    // of a user selection.
-    const CHAR_OFFSET_SAMPLE_INSET_X = 6;
-    const CHAR_OFFSET_SAMPLE_Y_FRACTIONS = [0.15, 0.35, 0.5, 0.65, 0.85];
-
-    function getCaretRangeAtPoint(frameDocument, x, y) {
-        if (typeof frameDocument.caretRangeFromPoint === "function") {
-            return frameDocument.caretRangeFromPoint(x, y);
+    // how the current device paginates the chapter into columns/pages.
+    //
+    // The offset reported is the page's first character: the first non-whitespace character whose
+    // glyph is on screen. Another device opens the page of its own layout that shows that character,
+    // so the text the reader had reached is on screen there too, whatever that device's page size.
+    // (Sampling a point on the page with caretRangeFromPoint, as this did before, gave a character a
+    // fifth of the way down the page, and on a page only partly filled, a chapter's last, a point
+    // below the text that Chromium resolved to a character pages back.) Pages run left to right in
+    // paginated mode and top to bottom in scroll mode, so text before the page lies to the left of
+    // the viewport or above it.
+    function placeOfRect(rect, width, height) {
+        const x = (rect.left + rect.right) / 2;
+        const y = (rect.top + rect.bottom) / 2;
+        if (x < 0 || y < 0) {
+            return "before";
         }
-        if (typeof frameDocument.caretPositionFromPoint === "function") {
-            const position = frameDocument.caretPositionFromPoint(x, y);
-            if (!position?.offsetNode) {
-                return null;
-            }
-            const range = frameDocument.createRange();
-            range.setStart(position.offsetNode, position.offset);
-            range.collapse(true);
-            return range;
-        }
-        return null;
+        return x < width && y < height ? "on" : "after";
     }
 
-    function textOffsetOfRange(frameDocument, range) {
-        const root = getActiveSectionElement();
-        if (!range?.startContainer || !root) {
-            return null;
+    function placeOfText(range, width, height) {
+        const places = Array.from(range.getClientRects(), (rect) => placeOfRect(rect, width, height));
+        if (places.includes("on")) {
+            return "on";
         }
-        const walker = frameDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        let offset = 0;
-        let node = walker.nextNode();
-        while (node) {
-            if (node === range.startContainer) {
-                return offset + range.startOffset;
+        if (places.length === 0) {
+            return "none";
+        }
+        return places.includes("after") ? "after" : "before";
+    }
+
+    // The first non-whitespace character of a text node that isn't before the page, or -1.
+    function firstCharNotBeforePage(range, node, width, height) {
+        const text = node.textContent;
+        for (let index = 0; index < text.length; index++) {
+            if (/\S/u.test(text[index])) {
+                range.setStart(node, index);
+                range.setEnd(node, index + 1);
+                const rect = range.getClientRects()[0];
+                if (rect && placeOfRect(rect, width, height) !== "before") {
+                    return index;
+                }
             }
-            offset += node.textContent.length;
-            node = walker.nextNode();
         }
-        return null;
+        return -1;
     }
 
     function getCharOffsetAtViewportStart() {
         const frameDocument = elements.frame.contentDocument;
-        if (!frameDocument?.body) {
+        const root = getActiveSectionElement();
+        if (!frameDocument || !root) {
             return null;
         }
 
-        const frameHeight = Math.max(1, elements.frame.clientHeight);
-        for (const fraction of CHAR_OFFSET_SAMPLE_Y_FRACTIONS) {
-            const range = getCaretRangeAtPoint(frameDocument, CHAR_OFFSET_SAMPLE_INSET_X, Math.round(frameHeight * fraction));
-            const offset = textOffsetOfRange(frameDocument, range);
-            if (offset !== null) {
-                return offset;
+        const width = elements.frame.clientWidth;
+        const height = elements.frame.clientHeight;
+        const nodes = [];
+        const starts = [];
+        const walker = frameDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let offset = 0;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (/\S/u.test(node.textContent)) {
+                nodes.push(node);
+                starts.push(offset);
+            }
+            offset += node.textContent.length;
+        }
+
+        // Text before the page is a prefix of the chapter's text nodes, so binary-search for the first
+        // node that isn't all before it: measuring every node took tens of milliseconds a page turn near
+        // the end of a long chapter. A node with no box (hidden) is judged by the next one that has one.
+        const range = frameDocument.createRange();
+        const placeOfNode = (index) => {
+            range.selectNodeContents(nodes[index]);
+            return placeOfText(range, width, height);
+        };
+        let low = 0;
+        let high = nodes.length;
+        while (low < high) {
+            const middle = Math.floor((low + high) / 2);
+            let probe = middle;
+            let place = placeOfNode(probe);
+            while (place === "none" && probe + 1 < high) {
+                probe++;
+                place = placeOfNode(probe);
+            }
+            if (place === "before") {
+                low = probe + 1;
+            } else {
+                high = middle;
+            }
+        }
+
+        // A page with no text on it (an image filling it) gives the text that follows.
+        for (let index = low; index < nodes.length; index++) {
+            const charIndex = firstCharNotBeforePage(range, nodes[index], width, height);
+            if (charIndex >= 0) {
+                return starts[index] + charIndex;
             }
         }
         return null;
@@ -915,10 +959,10 @@
         return null;
     }
 
-    // A saved offset often points into whitespace rather than at a glyph -- typically the "\n"
-    // text nodes sitting directly between a chapter's block elements, which is exactly where
-    // getCharOffsetAtViewportStart's caret sample lands when the top of a page falls between two
-    // paragraphs. That whitespace isn't rendered, so a Range there has no client rects, and
+    // A saved offset can point into whitespace rather than at a glyph -- typically the "\n"
+    // text nodes sitting directly between a chapter's block elements, which is where positions
+    // saved by earlier versions (sampled with caretRangeFromPoint) land when the top of a page fell
+    // between two paragraphs. That whitespace isn't rendered, so a Range there has no client rects, and
     // scrollRangeIntoView's element fallback then measures the enclosing <section> -- whose box
     // starts at the chapter's first column -- sending the reader back to page 0. Skip forward to
     // the first non-whitespace character at or after the offset (the text that was actually at
@@ -982,8 +1026,11 @@
             return false;
         }
 
+        // The page the character is on: the one whose span it starts in. Rounding instead sent a
+        // character past the middle of the screen (in a two-column spread's right-hand column) to the
+        // next page. The pixel's slack absorbs a rect a fraction left of its page's edge.
         const targetLeft = scroller.scrollLeft + rect.left;
-        state.currentPage = Math.max(0, Math.min(state.pageCount - 1, Math.round(targetLeft / state.viewportWidth)));
+        state.currentPage = Math.max(0, Math.min(state.pageCount - 1, Math.floor((targetLeft + 1) / state.viewportWidth)));
         scrollToCurrentPage();
         return true;
     }

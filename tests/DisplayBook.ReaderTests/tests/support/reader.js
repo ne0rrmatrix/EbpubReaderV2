@@ -161,6 +161,43 @@ export class Reader {
         return this.page.locator("#reader-location");
     }
 
+    /**
+     * The open chapter's characters on screen, measured glyph by glyph: the offsets (into the chapter's text,
+     * as positions count them) of the first and last non-whitespace characters wholly on the page, and the
+     * offset of the first one whose left edge is at least `fromX` of the page's width across.
+     */
+    visibleCharacters(fromX = 0) {
+        return this.page.evaluate((fraction) => {
+            const frame = document.getElementById("page");
+            const frameDocument = frame.contentDocument;
+            const width = frame.clientWidth;
+            const height = frame.clientHeight;
+            const section = [...frameDocument.querySelectorAll("section[data-chapter-index]")]
+                .find((candidate) => getComputedStyle(candidate).display !== "none");
+            const walker = frameDocument.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+            const range = frameDocument.createRange();
+            const result = { first: null, last: null, fromX: null };
+            let offset = 0;
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                const text = node.textContent;
+                for (let index = 0; index < text.length; index++) {
+                    range.setStart(node, index);
+                    range.setEnd(node, index + 1);
+                    const rect = range.getClientRects()[0];
+                    if (/\S/u.test(text[index]) && rect && rect.left >= -1 && rect.right <= width + 1 && rect.top >= -1 && rect.bottom <= height + 1) {
+                        result.first ??= offset + index;
+                        result.last = offset + index;
+                        if (result.fromX === null && rect.left >= width * fraction) {
+                            result.fromX = offset + index;
+                        }
+                    }
+                }
+                offset += text.length;
+            }
+            return result;
+        }, fromX);
+    }
+
     /** Shows the toolbar the way a tap in the middle of the page does. */
     async showChrome() {
         const box = await this.page.locator("#page").boundingBox();
