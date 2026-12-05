@@ -305,7 +305,7 @@ Ensure the host saves the latest `EpubLocator` received from `LocationChanged` a
 
 ### Reader errors are not visible
 
-Subscribe to `ReaderError` and log or display the supplied message. Also verify that the host does not intercept `displaybook://bridge` navigation requests before the reader control receives them.
+Subscribe to `ReaderError` and log or display the supplied message. The reader sends its messages through the WebView's message channel, which the control sets up on its own WebView. Verify that the host does not replace the WebView's handler or, on Android, its `WebViewClient`. On Android the channel needs an up-to-date Android System WebView; an old one is reported through `ReaderError`.
 
 ## License
 

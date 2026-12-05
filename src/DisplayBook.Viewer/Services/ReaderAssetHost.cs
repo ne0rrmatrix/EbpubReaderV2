@@ -47,12 +47,12 @@ public sealed partial class ReaderAssetHost : IReaderAssetHost
 	public async Task InitializeAsync(
 		WebView webView,
 		EpubArchive publicationSource,
-		Func<string, Task>? navigationHandler = null,
+		Func<string, Task>? bridgeMessageHandler = null,
 		Action<string>? dictionaryLookupRequested = null,
 		CancellationToken cancellationToken = default)
 	{
 		await EnsureShellAssetsLoadedAsync(cancellationToken);
-		await ConfigurePlatformWebViewAsync(webView, publicationSource, navigationHandler, dictionaryLookupRequested, cancellationToken);
+		await ConfigurePlatformWebViewAsync(webView, publicationSource, bridgeMessageHandler, dictionaryLookupRequested, cancellationToken);
 	}
 
 	/// <summary>
@@ -67,26 +67,13 @@ public sealed partial class ReaderAssetHost : IReaderAssetHost
 	public static Task PreloadShellAssetsAsync(CancellationToken cancellationToken = default) =>
 		EnsureShellAssetsLoadedAsync(cancellationToken);
 
-	public Uri GetViewerUri(string opfRelativePath)
-	{
-		ArgumentException.ThrowIfNullOrWhiteSpace(opfRelativePath);
-		return CreateViewerUri(opfRelativePath);
-	}
-
 	/// <summary>
-	/// The reader shell's URL with no publication attached -- navigated to once per WebView
-	/// instance (see <c>EpubReaderView.EnsureReaderShellLoadedAsync</c>) so index.html/EpubText.js
-	/// finish booting before any book is opened. Once loaded, later books are handed to the
-	/// already-running JS via <c>window.DisplayBookReader.loadPublication</c> instead of a fresh
-	/// navigation to <see cref="GetViewerUri"/>.
+	/// The reader shell's URL -- navigated to once per WebView instance (see
+	/// <c>EpubReaderView.EnsureReaderShellLoadedAsync</c>) so index.html/EpubText.js finish booting
+	/// before any book is opened. Every book, the first included, is then handed to the
+	/// already-running JS via <c>window.DisplayBookReader.loadPublication</c>.
 	/// </summary>
 	public Uri GetShellUri() => CreateShellUri();
-
-	static string CreateOpfQuery(string opfRelativePath)
-	{
-		string relativeOpfPath = EpubPathUtilities.GetBookRelativePath(opfRelativePath);
-		return Uri.EscapeDataString(relativeOpfPath);
-	}
 
 	static async Task EnsureShellAssetsLoadedAsync(CancellationToken cancellationToken)
 	{
@@ -149,9 +136,8 @@ public sealed partial class ReaderAssetHost : IReaderAssetHost
 	private static partial Task ConfigurePlatformWebViewAsync(
 		WebView webView,
 		EpubArchive publicationSource,
-		Func<string, Task>? navigationHandler,
+		Func<string, Task>? bridgeMessageHandler,
 		Action<string>? dictionaryLookupRequested,
 		CancellationToken cancellationToken);
-	private static partial Uri CreateViewerUri(string opfRelativePath);
 	private static partial Uri CreateShellUri();
 }

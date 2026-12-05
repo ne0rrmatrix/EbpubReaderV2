@@ -50,7 +50,7 @@ Pagination is pure CSS multi-column layout on the document root, so the page cou
 
 The reader and the app talk over a custom bridge, not MAUI's JavaScript interop:
 
-- **JavaScript to the app:** `notifyNative(type, payload)` navigates the WebView to `displaybook://bridge?message=…`, which `EpubReaderView` intercepts, cancels and dispatches.
+- **JavaScript to the app:** `notifyNative(type, payload)` posts the message as JSON through the WebView's own message channel, and `EpubReaderView` dispatches it. On Windows that is WebView2's `chrome.webview.postMessage`; on Android, a web message listener the reader sees as `window.displayBookBridge`; on iOS and Mac Catalyst, a script message handler named `displayBook`. Each channel is set up before the reader page loads and delivers every message, in order. This is the only way messages reach the app. Don't send them by navigating the WebView to a custom URL: a navigation started while another is pending replaces it, so messages sent close together are lost.
 - **The app to JavaScript:** `EvaluateJavaScriptAsync` calls functions on `window.DisplayBookReader`: `setLocator`, `setSettings`, `clearSelection`, `getSelectionInfo`, `setSafeAreaInsets`, `loadPublication` and `isReaderAlive`.
 
 The JavaScript sends these messages (`ReaderBridgeMessageTypes`):
@@ -118,6 +118,8 @@ Positions are saved per book in SQLite and, when signed in, synced; see [Cross-d
 4. Otherwise, its title, author and cover are read, the cover is extracted, the `.epub` is moved into the library, and the catalog row is added.
 
 A folder import reports progress and can be cancelled part way. A candidate that fails is skipped, with the reason shown.
+
+Only the picker runs on the UI thread. Everything after it (the copies, hashing, cover extraction and catalog writes) runs on a background thread (`Task.Run`), and progress reaches the UI through the `Progress<T>` that `LibraryViewModel` creates on the UI thread. Copies read in buffered chunks and check the cancellation token, so **Cancel** takes effect at the next read rather than at the end of a book; whatever was half done is deleted, and books already added stay. On Android and iOS/Mac Catalyst the folder picker first copies the picked folder into the app's cache (Android's document tree can't be read as files), also off the UI thread; it copies only the `.epub` files, or every file when the picked folder is itself an unpacked EPUB. `BookImportServiceTests` (device tests) check both the threading and the cancellation.
 
 ## Persistence
 

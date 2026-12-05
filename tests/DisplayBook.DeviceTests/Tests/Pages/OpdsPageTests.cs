@@ -33,6 +33,14 @@ public abstract class OpdsPageTest : AppDataTest
 		await Wait.UntilAsync(() => !catalog.IsLoading && (catalog.CurrentUrl != before || catalog.StatusMessage is not null), $"'{title}' to load");
 	}
 
+	/// <summary>Chooses a section in the catalog's dropdown, as the reader would, and waits for it to open.</summary>
+	protected static async Task OpenSectionAsync(OpdsCatalogViewModel catalog, string title)
+	{
+		CatalogSection section = catalog.Sections.Single(candidate => candidate.Title == title);
+		catalog.SelectedSection = section;
+		await Wait.UntilAsync(() => !catalog.IsLoading && (catalog.CurrentUrl == section.Url || catalog.StatusMessage is not null), $"'{title}' to open");
+	}
+
 	protected static string[] Titles(OpdsCatalogViewModel catalog) => [.. catalog.Entries.Select(entry => entry.Title)];
 
 	protected static DownloadCenterViewModel Downloads => TestApp.GetService<DownloadCenterViewModel>();
@@ -90,7 +98,7 @@ public class OpdsServersPageTests : OpdsPageTest
 
 		OpdsCatalogPage catalog = await TestApp.WaitForPageAsync<OpdsCatalogPage>();
 		await Wait.UntilAsync(() => catalog.ViewModel.Entries.Count > 0, "the catalog to load");
-		Assert.Equal("calibre Library", catalog.ViewModel.Title);
+		Assert.Equal("By Newest", catalog.ViewModel.Title);
 		OpdsServer saved = Assert.Single(await TestApp.GetService<IOpdsServerRepository>().GetAllAsync());
 		Assert.Equal(("Desk", ServerType.Manual), (saved.Name, saved.Type));
 		Assert.Equal(string.Empty, servers.ManualUrl);
@@ -197,22 +205,22 @@ public class OpdsServersPageTests : OpdsPageTest
 [Category(TestCategory.OpdsCatalogPage)]
 public class OpdsCatalogPageTests : OpdsPageTest
 {
+	// A start page that only lists sections isn't shown as a page of folders: its sections go in the dropdown and the
+	// first one opens in its place.
 	[UIFact]
-	public async Task Root_ShowsFoldersAndDrillsIntoThem()
+	public async Task Root_OpensItsFirstSectionAndOffersTheRest()
 	{
 		OpdsCatalogViewModel catalog = await OpenCatalogAsync();
-		Assert.Equal("calibre Library", catalog.Title);
-		Assert.Equal("Books on the test server", catalog.Subtitle);
-		Assert.Equal(["By Newest", "Broken section"], Titles(catalog));
-		Assert.False(catalog.HasBooks);
-		Assert.Equal("Books sorted by date", catalog.Entries[0].Subtitle);
 
-		await OpenFolderAsync(catalog, "By Newest");
-
+		Assert.True(catalog.HasSections);
+		Assert.Equal(["By Newest", "By Authors", "Broken section"], catalog.Sections.Select(section => section.Title));
+		Assert.Equal(catalog.Sections[0], catalog.SelectedSection);
+		Assert.Equal(FakeCalibre.Newest, catalog.CurrentUrl);
+		Assert.Equal("By Newest", catalog.Title);
 		Assert.Equal(["Elric of Melniboné", "The Sailor on the Seas of Fate", "Only In Mobi"], Titles(catalog));
-		Assert.True(catalog.HasBooks && catalog.CanGoBack && catalog.CanGoForward && catalog.CanSearch);
-		Assert.Equal("Test server  ›  By Newest", catalog.CrumbsText);
-		Assert.Equal(2, catalog.Crumbs.Count);
+		Assert.True(catalog.HasBooks && catalog.HasMorePages && catalog.CanSearch);
+		Assert.False(catalog.CanGoBack);
+		Assert.Single(catalog.Crumbs);
 		CatalogEntryModel elric = catalog.Entries[0];
 		Assert.Equal("Michael Moorcock", elric.Subtitle);
 		Assert.True(elric.HasCover);
@@ -220,34 +228,49 @@ public class OpdsCatalogPageTests : OpdsPageTest
 	}
 
 	[UIFact]
-	public async Task Paging_GoesForwardAndBack()
+	public async Task ChoosingASection_OpensItAndItsFoldersOpenBeneathIt()
+	{
+		OpdsCatalogViewModel catalog = await OpenCatalogAsync();
+
+		await OpenSectionAsync(catalog, "By Authors");
+
+		Assert.Equal(["Michael Moorcock", "Frank Herbert"], Titles(catalog));
+		Assert.False(catalog.HasBooks || catalog.CanGoBack);
+		await OpenFolderAsync(catalog, "Michael Moorcock");
+		Assert.Equal(["The Weird of the White Wolf"], Titles(catalog));
+		Assert.True(catalog.CanGoBack);
+		Assert.Equal("By Authors  ›  By Newest", catalog.CrumbsText);
+	}
+
+	// No Next and Previous buttons: the next page of a feed the server splits into pages is added as the list is
+	// scrolled near its end.
+	[UIFact]
+	public async Task ScrollingNearTheEnd_AddsTheNextPage()
 	{
 		OpdsCatalogViewModel catalog = await OpenCatalogAsync(FakeCalibre.Newest, "Newest");
+		OpdsCatalogPage page = await TestApp.WaitForPageAsync<OpdsCatalogPage>();
+		Assert.Same(catalog.LoadMoreCommand, page.FindByName<CollectionView>("EntriesCollection").RemainingItemsThresholdReachedCommand);
+		Assert.True(catalog.HasMorePages);
 
-		await catalog.GoForwardCommand.ExecuteAsync(null);
-		await Wait.UntilAsync(() => catalog.CurrentUrl == FakeCalibre.NewestPage2 && !catalog.IsLoading, "page 2 to load");
-		Assert.Equal(["The Weird of the White Wolf"], Titles(catalog));
-		Assert.False(catalog.CanGoForward);
+		await catalog.LoadMoreCommand.ExecuteAsync(null);
 
-		await catalog.GoForwardCommand.ExecuteAsync(null);
-		Assert.Equal(FakeCalibre.NewestPage2, catalog.CurrentUrl);
-
-		await catalog.GoBackCommand.ExecuteAsync(null);
-		await Wait.UntilAsync(() => catalog.CurrentUrl == FakeCalibre.Newest && !catalog.IsLoading, "page 1 to load again");
-		Assert.False(catalog.CanGoBack);
-
-		await catalog.GoBackCommand.ExecuteAsync(null);
+		Assert.Equal(["Elric of Melniboné", "The Sailor on the Seas of Fate", "Only In Mobi", "The Weird of the White Wolf"], Titles(catalog));
+		Assert.False(catalog.HasMorePages || catalog.IsLoadingMore);
 		Assert.Equal(FakeCalibre.Newest, catalog.CurrentUrl);
+
+		await catalog.LoadMoreCommand.ExecuteAsync(null);
+		Assert.Equal(4, catalog.Entries.Count);
 	}
 
 	[UIFact]
 	public async Task NavigateBack_GoesUpAFolderThenLeavesThePage()
 	{
 		OpdsCatalogViewModel catalog = await OpenCatalogAsync();
-		await OpenFolderAsync(catalog, "By Newest");
+		await OpenSectionAsync(catalog, "By Authors");
+		await OpenFolderAsync(catalog, "Michael Moorcock");
 
 		await catalog.NavigateBackCommand.ExecuteAsync(null);
-		await Wait.UntilAsync(() => catalog.CurrentUrl == FakeCalibre.Root && !catalog.IsLoading, "the root to load again");
+		await Wait.UntilAsync(() => catalog.CurrentUrl == FakeCalibre.Authors && !catalog.IsLoading, "the authors to load again");
 
 		await catalog.NavigateBackCommand.ExecuteAsync(null);
 		await TestApp.WaitForPageAsync<LibraryPage>();
@@ -259,14 +282,14 @@ public class OpdsCatalogPageTests : OpdsPageTest
 		OpdsCatalogViewModel catalog = await OpenCatalogAsync();
 
 		await catalog.SearchCommand.ExecuteAsync(null);
-		Assert.Equal(FakeCalibre.Root, catalog.CurrentUrl);
+		Assert.Equal(FakeCalibre.Newest, catalog.CurrentUrl);
 
-		catalog.SearchText = " dune ";
+		catalog.SearchText = " frank herbert ";
 		await catalog.SearchCommand.ExecuteAsync(null);
-		await Wait.UntilAsync(() => catalog.CurrentUrl == $"{FakeCalibre.Search}?q=dune" && !catalog.IsLoading, "the search results to load");
+		await Wait.UntilAsync(() => catalog.CurrentUrl == FakeCalibre.SearchFor("frank herbert") && !catalog.IsLoading, "the search results to load");
 
 		Assert.Equal(["Dune"], Titles(catalog));
-		Assert.Contains(FakeNetwork.Opds.Requests, request => request.Url == $"{FakeCalibre.Search}?q=dune");
+		Assert.Contains(FakeNetwork.Opds.Requests, request => request.Url == FakeCalibre.SearchFor("frank herbert"));
 	}
 
 	[UIFact]
@@ -286,10 +309,11 @@ public class OpdsCatalogPageTests : OpdsPageTest
 	{
 		OpdsCatalogViewModel catalog = await OpenCatalogAsync();
 
-		await OpenFolderAsync(catalog, "Broken section");
+		await OpenSectionAsync(catalog, "Broken section");
 
 		Assert.StartsWith("Could not load this catalog:", catalog.StatusMessage);
-		Assert.Equal(FakeCalibre.Root, catalog.CurrentUrl);
+		// The section chosen failed: the books of the one before it aren't left on show under its name.
+		Assert.Empty(catalog.Entries);
 	}
 
 	[UIFact]

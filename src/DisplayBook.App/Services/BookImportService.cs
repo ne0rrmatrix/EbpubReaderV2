@@ -24,8 +24,15 @@ public sealed partial class BookImportService(
 		}
 
 		ValidateEpubFileName(file.FileName);
-		await using Stream source = await file.OpenReadAsync();
-		return await ImportArchiveAsync(source, file.FileName, progress, cancellationToken);
+		// Only the picker needs the UI thread. The rest runs off it, so a large book doesn't freeze the
+		// UI and a cancel is acted on at once; progress still reaches the UI through IProgress.
+		return await Task.Run(
+			async () =>
+			{
+				await using Stream source = await file.OpenReadAsync();
+				return await ImportArchiveAsync(source, file.FileName, progress, cancellationToken);
+			},
+			CancellationToken.None);
 	}
 
 	public async Task<IReadOnlyList<BookSummary>> ImportLocalFileAsync(
@@ -88,12 +95,19 @@ public sealed partial class BookImportService(
 			return [];
 		}
 
+		// As ImportFileAsync: everything after the picker runs off the UI thread. Not given the token, so
+		// the picked folder's cached copy is deleted even when the import is cancelled before it starts.
+		return await Task.Run(() => ImportPickedFolderAsync(sourceRoot, progress, cancellationToken), CancellationToken.None);
+	}
+
+	async Task<IReadOnlyList<BookSummary>> ImportPickedFolderAsync(string sourceRoot, IProgress<BookImportProgress>? progress, CancellationToken cancellationToken)
+	{
 		string importId = Guid.NewGuid().ToString("N");
 		string importRoot = Path.Combine(FileSystem.CacheDirectory, "DisplayBookImports", importId);
 		try
 		{
 			ReportProgress(progress, "Scanning selected folder", "Looking for EPUB files", 0, 0);
-			List<ImportCandidate> candidates = FindCandidates(sourceRoot);
+			List<ImportCandidate> candidates = FindCandidates(sourceRoot, cancellationToken);
 			if (candidates.Count == 0)
 			{
 				throw new InvalidDataException("The selected folder does not contain any .epub files.");
@@ -276,7 +290,7 @@ public sealed partial class BookImportService(
 					$"Reading {Path.GetFileName(candidate.Path)}",
 					candidateProgress.Index,
 					candidateProgress.Total);
-				File.Copy(candidate.Path, stagingEpubPath, overwrite: false);
+				await CopyFileAsync(candidate.Path, stagingEpubPath, cancellationToken);
 			}
 
 			string contentHash = await ComputeArchiveHashAsync(stagingEpubPath, cancellationToken);
@@ -341,12 +355,16 @@ public sealed partial class BookImportService(
 		return knownHashes;
 	}
 
-	static List<ImportCandidate> FindCandidates(string sourceRoot)
+	static List<ImportCandidate> FindCandidates(string sourceRoot, CancellationToken cancellationToken)
 	{
 		return IsUnpackedEpub(sourceRoot)
 			? [new ImportCandidate(sourceRoot, true)]
 			: [.. Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories)
-			.Where(path => string.Equals(Path.GetExtension(path), ".epub", StringComparison.OrdinalIgnoreCase))
+			.Where(path =>
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				return string.Equals(Path.GetExtension(path), ".epub", StringComparison.OrdinalIgnoreCase);
+			})
 			.OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
 			.Select(path => new ImportCandidate(path, false))];
 	}
@@ -389,6 +407,14 @@ public sealed partial class BookImportService(
 		}
 
 		return Convert.ToHexString(hash.GetHashAndReset());
+	}
+
+	/// <summary>Copies a file in buffered reads, stopping at the next one once the import is cancelled.</summary>
+	static async Task CopyFileAsync(string sourcePath, string destinationPath, CancellationToken cancellationToken)
+	{
+		await using FileStream source = new(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, useAsync: true);
+		await using FileStream destination = new(destinationPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true);
+		await source.CopyToAsync(destination, cancellationToken);
 	}
 
 	static void CreateArchiveFromDirectory(string sourceRoot, string destinationEpubPath, CancellationToken cancellationToken)

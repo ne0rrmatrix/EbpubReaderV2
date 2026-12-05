@@ -43,6 +43,18 @@ test.describe("booting", () => {
         expect(await reader.call("isReaderAlive")).toBe(false);
     });
 
+    // With no channel to the app (a WebView the platform code didn't set one up on) the reader stops at once with a
+    // clear error, rather than running with nowhere to send what happens.
+    test("stops with a clear error when there's no message channel to the app", async ({ reader }) => {
+        const errors = [];
+        reader.page.on("pageerror", (error) => errors.push(error.message));
+
+        await reader.open({ channel: false });
+
+        await expect.poll(() => errors).toContain("The reader has no message channel to the app.");
+        expect(await reader.page.evaluate(() => typeof window.DisplayBookReader)).toBe("undefined");
+    });
+
     test("restores stored settings and ignores invalid ones", async ({ reader }) => {
         await reader.open({ storedSettings: JSON.stringify({ version: 1, settings: { theme: "night", fontSize: "120%", lineHeight: "1.8", columnMode: "two", fontFamily: "comic-sans" } }) });
 
@@ -137,6 +149,48 @@ test.describe("opening a publication", () => {
 
         await reader.waitForMessage("readerReady");
         await expect(reader.page.locator("#book-title")).toHaveText("Second");
+    });
+});
+
+test.describe("messages to the app", () => {
+    test("messages sent back to back all arrive, in order", async ({ reader }) => {
+        await reader.open();
+        await reader.load();
+        const before = reader.messages.length;
+
+        await reader.page.evaluate(() => {
+            for (const theme of ["night", "sepia", "paper"]) {
+                window.DisplayBookReader.setSettings({ theme });
+            }
+        });
+
+        // Messages arrive in order, so once the last has come the others have too.
+        await reader.waitForMessage("themeChanged", (message) => message.theme === "paper");
+        expect(reader.messages.slice(before)
+            .filter((message) => message.type === "themeChanged")
+            .map((message) => message.payload.theme)).toEqual(["night", "sepia", "paper"]);
+    });
+
+    // The book's frame is loading while these are sent; they mustn't stop it.
+    test("messages sent while a book loads don't stop it loading", async ({ reader }) => {
+        await reader.open();
+
+        const sent = await reader.page.evaluate(async (value) => {
+            const back = document.getElementById("reader-back");
+            window.DisplayBookReader.loadPublication(value);
+            let count = 0;
+            const start = performance.now();
+            while (performance.now() - start < 50) {
+                back.click();
+                count++;
+                await new Promise((resolve) => setTimeout(resolve, 1));
+            }
+            return count;
+        }, payload());
+
+        await reader.waitForMessage("readerReady");
+        await expect(reader.page.locator("#book-title")).toHaveText("The Test Book");
+        await expect.poll(() => reader.messages.filter((message) => message.type === "requestExit").length).toBe(sent);
     });
 });
 
