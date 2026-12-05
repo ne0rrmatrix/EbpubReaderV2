@@ -37,4 +37,25 @@ public class InfrastructureTests
 
 		Assert.Empty(unknown);
 	}
+
+	/// <summary>
+	/// Alerts from the shell's pages reach <see cref="TestDialogs"/>, not the platform. MAUI looks its
+	/// keyed dialog services up only when the window's services are an <c>IKeyedServiceProvider</c>;
+	/// without that, the page tests' confirmations show as real dialogs and wait for someone to tap them.
+	/// </summary>
+	[UIFact]
+	public async Task ShellAlertsGoToTestDialogs()
+	{
+		Shell shell = await TestApp.GetShellAsync();
+		TestDialogs.Reset();
+		TestDialogs.AnswerNextAlert(true);
+
+		bool accepted = await Wait.ForAsync(
+			shell.DisplayAlertAsync("Infrastructure check", "Answered by TestDialogs?", "Yes", "No"),
+			"TestDialogs to answer the alert");
+
+		Assert.True(accepted);
+		Assert.Equal("Answered by TestDialogs?", Assert.Single(TestDialogs.Alerts).Message);
+		TestDialogs.Reset();
+	}
 }

@@ -70,14 +70,23 @@ static partial class TestApp
 
 	/// <summary>
 	/// WindowHandler takes its platform view from the MauiContext, as from an app's window scope, so this
-	/// context adds the window's own UIWindow to the app's services and handlers.
+	/// context adds the window's own UIWindow to the app's services and handlers. It also forwards keyed
+	/// lookups: MAUI checks for the keyed dialog services TestDialogs registers only when the window's
+	/// services are an <see cref="IKeyedServiceProvider"/>, and shows real alerts otherwise.
 	/// </summary>
-	sealed class PlatformWindowMauiContext(IMauiContext context, UIWindow platformWindow) : IMauiContext, IServiceProvider
+	sealed class PlatformWindowMauiContext(IMauiContext context, UIWindow platformWindow) : IMauiContext, IKeyedServiceProvider
 	{
+		readonly IKeyedServiceProvider keyedServices = context.Services as IKeyedServiceProvider
+			?? throw new InvalidOperationException("The app's services don't support keyed services, which TestDialogs needs.");
+
 		IServiceProvider IMauiContext.Services => this;
 
 		IMauiHandlersFactory IMauiContext.Handlers => context.Handlers;
 
 		object? IServiceProvider.GetService(Type serviceType) => serviceType == typeof(UIWindow) ? platformWindow : context.Services.GetService(serviceType);
+
+		object? IKeyedServiceProvider.GetKeyedService(Type serviceType, object? serviceKey) => keyedServices.GetKeyedService(serviceType, serviceKey);
+
+		object IKeyedServiceProvider.GetRequiredKeyedService(Type serviceType, object? serviceKey) => keyedServices.GetRequiredKeyedService(serviceType, serviceKey);
 	}
 }
