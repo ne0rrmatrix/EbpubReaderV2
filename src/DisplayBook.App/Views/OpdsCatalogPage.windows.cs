@@ -11,9 +11,7 @@ public partial class OpdsCatalogPage
 	// it's offered (a book card did, once its cover loaded, while covers were drawn to fill their box), which made a
 	// one-column list of the grid. Giving each card exactly a column's width keeps the span's columns.
 	//
-	// The width shared out is the cards' own: the ItemsRepeater that lays them out, inside the list's scroll bar. Where
-	// Windows always shows scroll bars (an accessibility setting, and CI's runners), the bar takes its width from the
-	// list's, so sharing out the list's width lost a column. The pixel taken off each card absorbs rounding.
+	// The width shared out is the space the cards are laid out in, the ItemsRepeater's, read whenever it's resized.
 	CatalogCardSize CardSize => (CatalogCardSize)Resources["CardSize"];
 
 	WinItemsRepeater? cardsPanel;
@@ -27,7 +25,10 @@ public partial class OpdsCatalogPage
 			return;
 		}
 
-		double cardWidth = Math.Floor((width - (grid.HorizontalItemSpacing * (grid.Span - 1))) / grid.Span) - 1;
+		// UniformGridLayout counts the columns that fit as width / (card + spacing), a spacing after the last column too,
+		// so that's the share each card gets. (Sharing out only the spacing between columns left each card a pixel or
+		// two too wide for the span, and the layout fitted one column fewer.)
+		double cardWidth = Math.Floor((width / grid.Span) - grid.HorizontalItemSpacing);
 		if (cardWidth > 0)
 		{
 			CardSize.Width = cardWidth;
