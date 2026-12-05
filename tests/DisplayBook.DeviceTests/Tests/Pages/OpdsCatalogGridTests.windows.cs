@@ -72,7 +72,8 @@ public sealed class OpdsCatalogGridTests : OpdsPageTest, IDisposable
 		int wideSpan = grid.Span;
 		try
 		{
-			window.Width = 700;
+			// 700 (span 4) from a wide window; from one already about that wide (CI's), 200 narrower.
+			window.Width = Math.Min(700, width - 200);
 			await Wait.UntilAsync(() => grid.Span < wideSpan, "the narrower window to take fewer columns");
 			await AssertFirstRowIsFullAsync(page);
 		}
