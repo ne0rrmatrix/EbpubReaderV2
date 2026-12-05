@@ -15,6 +15,8 @@ public partial class ReaderViewModel(
 	ILogger<ReaderViewModel> logger) : ObservableObject
 {
 	static readonly TimeSpan remotePositionLookupTimeout = TimeSpan.FromSeconds(3);
+	const string refocusTrigger = "Refocus";
+	const string liveTrigger = "Live update";
 
 	/// <summary>
 	/// The newest reading-position timestamp this device has already accounted for: its own
@@ -42,6 +44,16 @@ public partial class ReaderViewModel(
 	/// </summary>
 	DateTimeOffset? knownPositionAtDeactivation;
 
+	/// <summary>The open book's synced position, watched while the reader is on screen (see <see cref="WatchRemotePosition"/>).</summary>
+	IDisposable? remotePositionWatch;
+	string? watchedContentHash;
+
+	/// <summary>
+	/// Raised on the UI thread when the user accepts a position another device synced while the book was open. The
+	/// reader page moves the reader there.
+	/// </summary>
+	public event EventHandler<EpubLocator>? SyncedPositionAccepted;
+
 	[ObservableProperty]
 	public partial BookSummary? Book { get; set; }
 
@@ -64,7 +76,7 @@ public partial class ReaderViewModel(
 	/// it) and the parsed publication are already in place. The remote lookup is bounded by a short timeout
 	/// so a slow/unreachable network never delays opening a book for long -- and it runs
 	/// concurrently with parsing the .epub rather than before it, since the two are independent
-	/// and the remote lookup (auth token refresh + a Firestore round trip) can otherwise take far
+	/// and the remote lookup (auth token refresh + a Realtime Database round trip) can otherwise take far
 	/// longer than reading the book off local disk.
 	/// </summary>
 	public async Task InitializeAsync(string bookId)
@@ -96,6 +108,7 @@ public partial class ReaderViewModel(
 		PublicationSource = publicationSourceTask.Result;
 		Book = book;
 		Log.Opening(logger, book.Id, Locator.ResourceHref, Locator.Page, Locator.PageCount, Locator.CharOffset);
+		WatchRemotePosition();
 	}
 
 	async Task<EpubLocator> ResolveRemoteLocatorAsync(BookSummary book, EpubLocator localLocator)
@@ -163,7 +176,7 @@ public partial class ReaderViewModel(
 
 		if (isResolvingRemotePosition)
 		{
-			Log.RefocusSkippedBusy(logger, book.ContentHash);
+			Log.SkippedBusy(logger, refocusTrigger, book.ContentHash);
 			return null;
 		}
 
@@ -193,31 +206,103 @@ public partial class ReaderViewModel(
 				return null;
 			}
 
-			if (remote.UpdatedAt <= knownAt)
-			{
-				Log.RefocusNotNewer(logger, book.ContentHash, remote.UpdatedAt, knownAt);
-				return null;
-			}
+			return await OfferIfNewerAsync(book, remote, knownAt, refocusTrigger);
+		}
+		finally
+		{
+			isResolvingRemotePosition = false;
+		}
+	}
 
-			NoteKnownPosition(remote.UpdatedAt);
-			EpubLocator remoteLocator = new(remote.ResourceHref, remote.Page, remote.PageCount, remote.CharOffset);
-			if (IsSamePosition(Locator, remoteLocator))
-			{
-				Log.RefocusSamePosition(logger, book.ContentHash);
-				return null;
-			}
+	/// <summary>
+	/// Offers to move to a synced position if it's newer than <paramref name="knownAt"/> and somewhere else than
+	/// the reader is now. Returns the locator to move the reader to, or null to stay put.
+	/// </summary>
+	async Task<EpubLocator?> OfferIfNewerAsync(BookSummary book, RemoteReadingPosition remote, DateTimeOffset knownAt, string trigger)
+	{
+		if (remote.UpdatedAt <= knownAt)
+		{
+			Log.NotNewer(logger, trigger, book.ContentHash, remote.UpdatedAt, knownAt);
+			return null;
+		}
 
-			bool acceptRemote = await PromptToAdoptRemotePositionAsync(remoteIsNewer: true, remote.UpdatedAt);
-			Log.RefocusChoice(logger, acceptRemote ? "accepted" : "declined", book.ContentHash);
-			if (!acceptRemote || !ReferenceEquals(Book, book))
-			{
-				return null;
-			}
+		NoteKnownPosition(remote.UpdatedAt);
+		EpubLocator remoteLocator = new(remote.ResourceHref, remote.Page, remote.PageCount, remote.CharOffset);
+		if (IsSamePosition(Locator, remoteLocator))
+		{
+			Log.SamePosition(logger, trigger, book.ContentHash);
+			return null;
+		}
 
-			// Also keeps the reader's bound StartLocator current, so a WebView recovery reload
-			// (EpubReaderView.RecoverReaderIfNeededAsync) resumes at the adopted position too.
-			Locator = remoteLocator;
-			return remoteLocator;
+		bool acceptRemote = await PromptToAdoptRemotePositionAsync(remoteIsNewer: true, remote.UpdatedAt);
+		Log.NewerChoice(logger, trigger, acceptRemote ? "accepted" : "declined", book.ContentHash);
+		if (!acceptRemote || !ReferenceEquals(Book, book))
+		{
+			return null;
+		}
+
+		// Also keeps the reader's bound StartLocator current, so a WebView recovery reload
+		// (EpubReaderView.RecoverReaderIfNeededAsync) resumes at the adopted position too.
+		Locator = remoteLocator;
+		return remoteLocator;
+	}
+
+	/// <summary>
+	/// Starts watching the open book's synced position, so a position saved on another device while this one has the
+	/// book open is offered straight away, not only when the app regains focus. Does nothing if it's already watched.
+	/// The reader page calls this when it appears; opening a book calls it too.
+	/// </summary>
+	public void WatchRemotePosition()
+	{
+		if (Book is not { } book || string.IsNullOrEmpty(book.ContentHash))
+		{
+			return;
+		}
+
+		if (remotePositionWatch is not null && string.Equals(watchedContentHash, book.ContentHash, StringComparison.Ordinal))
+		{
+			return;
+		}
+
+		StopWatchingRemotePosition();
+		watchedContentHash = book.ContentHash;
+		remotePositionWatch = syncService.WatchPosition(
+			book.ContentHash,
+			remote => MainThread.InvokeOnMainThreadAsync(() => OnRemotePositionChangedAsync(book, remote)));
+	}
+
+	/// <summary>Stops <see cref="WatchRemotePosition"/>. The reader page calls this when it disappears.</summary>
+	public void StopWatchingRemotePosition()
+	{
+		remotePositionWatch?.Dispose();
+		remotePositionWatch = null;
+		watchedContentHash = null;
+	}
+
+	/// <summary>
+	/// A position change from the watch, on the UI thread. It's also how this device's own pushes come back, which
+	/// aren't newer than <see cref="latestKnownPositionAt"/>, so they're ignored.
+	/// </summary>
+	async Task OnRemotePositionChangedAsync(BookSummary book, RemoteReadingPosition remote)
+	{
+		if (!ReferenceEquals(Book, book))
+		{
+			return;
+		}
+
+		if (isResolvingRemotePosition)
+		{
+			Log.SkippedBusy(logger, liveTrigger, book.ContentHash);
+			return;
+		}
+
+		isResolvingRemotePosition = true;
+		try
+		{
+			if (await OfferIfNewerAsync(book, remote, latestKnownPositionAt, liveTrigger) is { } locator)
+			{
+				SyncedPositionAccepted?.Invoke(this, locator);
+			}
 		}
 		finally
 		{
@@ -270,7 +355,13 @@ public partial class ReaderViewModel(
 		await Shell.Current.GoToAsync("..");
 	}
 
-	public async Task UpdateLocatorAsync(EpubLocator locator)
+	/// <summary>
+	/// Records the position the reader reports. With <paramref name="isSetByApp"/> (the reader arrived where the app
+	/// sent it: the book's start position, or one synced from another device) it's saved on this device but not
+	/// synced: it isn't a new reading position, and syncing it, stamped now, made another device offer it back, which
+	/// then synced its own copy back here, and so on.
+	/// </summary>
+	public async Task UpdateLocatorAsync(EpubLocator locator, bool isSetByApp = false)
 	{
 		EpubLocator previousLocator = Locator;
 		Locator = locator;
@@ -290,6 +381,14 @@ public partial class ReaderViewModel(
 		// position over it.
 		if (IsSamePosition(previousLocator, locator))
 		{
+			return;
+		}
+
+		// A move the app made supersedes any of the user's still waiting to be pushed: sent after it, that older
+		// position would overwrite another device's that was just accepted, stamped as the newer.
+		if (isSetByApp)
+		{
+			syncService.CancelPendingPush();
 			return;
 		}
 
@@ -331,8 +430,8 @@ public partial class ReaderViewModel(
 		[LoggerMessage(Level = LogLevel.Information, Message = "Refocus check skipped: no open book with a content hash.")]
 		public static partial void RefocusSkippedNoBook(ILogger logger);
 
-		[LoggerMessage(Level = LogLevel.Information, Message = "Refocus check skipped for {ContentHash}: a position lookup or prompt is already in progress.")]
-		public static partial void RefocusSkippedBusy(ILogger logger, string contentHash);
+		[LoggerMessage(Level = LogLevel.Information, Message = "{Trigger} check skipped for {ContentHash}: a position lookup or prompt is already in progress.")]
+		public static partial void SkippedBusy(ILogger logger, string trigger, string contentHash);
 
 		[LoggerMessage(Level = LogLevel.Warning, Message = "Remote position lookup on refocus for {ContentHash} timed out.")]
 		public static partial void RefocusLookupTimedOut(ILogger logger, Exception exception, string contentHash);
@@ -340,14 +439,15 @@ public partial class ReaderViewModel(
 		[LoggerMessage(Level = LogLevel.Information, Message = "Refocus check for {ContentHash}: no synced position (signed out, offline, or none stored).")]
 		public static partial void RefocusNoRemotePosition(ILogger logger, string contentHash);
 
-		[LoggerMessage(Level = LogLevel.Information, Message = "Refocus check for {ContentHash}: synced position from {RemoteUpdatedAt} is not newer than this device's {KnownAt}.")]
-		public static partial void RefocusNotNewer(ILogger logger, string contentHash, DateTimeOffset remoteUpdatedAt, DateTimeOffset knownAt);
+		// Debug, not Information: every position this device pushes comes back through the watch and lands here.
+		[LoggerMessage(Level = LogLevel.Debug, Message = "{Trigger} check for {ContentHash}: synced position from {RemoteUpdatedAt} is not newer than this device's {KnownAt}.")]
+		public static partial void NotNewer(ILogger logger, string trigger, string contentHash, DateTimeOffset remoteUpdatedAt, DateTimeOffset knownAt);
 
-		[LoggerMessage(Level = LogLevel.Information, Message = "Refocus check for {ContentHash}: newer synced position matches the current one.")]
-		public static partial void RefocusSamePosition(ILogger logger, string contentHash);
+		[LoggerMessage(Level = LogLevel.Information, Message = "{Trigger} check for {ContentHash}: newer synced position matches the current one.")]
+		public static partial void SamePosition(ILogger logger, string trigger, string contentHash);
 
-		[LoggerMessage(Level = LogLevel.Information, Message = "User {Choice} the newer synced position for {ContentHash} on refocus.")]
-		public static partial void RefocusChoice(ILogger logger, string choice, string contentHash);
+		[LoggerMessage(Level = LogLevel.Information, Message = "{Trigger} check: user {Choice} the newer synced position for {ContentHash}.")]
+		public static partial void NewerChoice(ILogger logger, string trigger, string choice, string contentHash);
 
 		[LoggerMessage(Level = LogLevel.Debug, Message = "Reader reported locator for book {BookId}: ResourceHref={ResourceHref}, Page={Page}, PageCount={PageCount}, CharOffset={CharOffset}.")]
 		public static partial void LocatorReported(ILogger logger, string bookId, string resourceHref, int page, int pageCount, int charOffset);

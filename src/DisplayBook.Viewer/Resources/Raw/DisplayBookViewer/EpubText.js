@@ -113,6 +113,11 @@
         isReady: false,
         loadToken: 0,
         locationReportToken: 0,
+        // Set when the app moves the reader (setLocator: a book's start position, or a position synced from another
+        // device), cleared by the reader's next input from the user. Reported with every locationChanged, so the app
+        // can tell the reader arriving where it was sent from the user reading on: only the latter is a new position
+        // to sync. Sending the former back made two devices hand the same position back and forth.
+        locationSetByApp: false,
         readerReadyNotified: false,
         metadata: { author: "", title: "" },
         /** @type {string | null} */
@@ -322,6 +327,9 @@
         } else {
             root.style.removeProperty("readium-scroll-on");
         }
+        // The browser pans a continuous book up and down as usual, but never pans pages sideways (see the
+        // pagination style).
+        root.style.setProperty("touch-action", settings.paginationMode === "scroll" ? "auto" : "pan-y pinch-zoom", "important");
 
         if (settings.columnMode === "two") {
             logDiagnostic("DisplayBook reader columns", {
@@ -527,6 +535,10 @@
                 column-fill: auto !important;
                 overflow-x: auto !important;
                 overflow-y: hidden !important;
+                /* Pages turn whole: the browser's own sideways panning would follow a finger and stop
+                   wherever it lifted, between two pages (it takes a slow drag over, so the swipe
+                   handler never sees the finger lift). Without it the swipe handler turns the page. */
+                touch-action: pan-y pinch-zoom !important;
                 scrollbar-width: none;
                 margin: 0 !important;
                 padding-inline: 0 !important;
@@ -840,59 +852,103 @@
 
     // Device-independent reading position: a character offset into the CURRENT CHAPTER's text
     // (counted across all SHOW_TEXT nodes under its <section> in document order), independent of
-    // how the current device paginates the chapter into columns/pages. Sampled/resolved via the
-    // same Range API getSelectionInfo() already uses, just driven by caretRangeFromPoint instead
-    // of a user selection.
-    const CHAR_OFFSET_SAMPLE_INSET_X = 6;
-    const CHAR_OFFSET_SAMPLE_Y_FRACTIONS = [0.15, 0.35, 0.5, 0.65, 0.85];
-
-    function getCaretRangeAtPoint(frameDocument, x, y) {
-        if (typeof frameDocument.caretRangeFromPoint === "function") {
-            return frameDocument.caretRangeFromPoint(x, y);
+    // how the current device paginates the chapter into columns/pages.
+    //
+    // The offset reported is the page's first character: the first non-whitespace character whose
+    // glyph is on screen. Another device opens the page of its own layout that shows that character,
+    // so the text the reader had reached is on screen there too, whatever that device's page size.
+    // (Sampling a point on the page with caretRangeFromPoint, as this did before, gave a character a
+    // fifth of the way down the page, and on a page only partly filled, a chapter's last, a point
+    // below the text that Chromium resolved to a character pages back.) Pages run left to right in
+    // paginated mode and top to bottom in scroll mode, so text before the page lies to the left of
+    // the viewport or above it.
+    function placeOfRect(rect, width, height) {
+        const x = (rect.left + rect.right) / 2;
+        const y = (rect.top + rect.bottom) / 2;
+        if (x < 0 || y < 0) {
+            return "before";
         }
-        if (typeof frameDocument.caretPositionFromPoint === "function") {
-            const position = frameDocument.caretPositionFromPoint(x, y);
-            if (!position?.offsetNode) {
-                return null;
-            }
-            const range = frameDocument.createRange();
-            range.setStart(position.offsetNode, position.offset);
-            range.collapse(true);
-            return range;
-        }
-        return null;
+        return x < width && y < height ? "on" : "after";
     }
 
-    function textOffsetOfRange(frameDocument, range) {
-        const root = getActiveSectionElement();
-        if (!range?.startContainer || !root) {
-            return null;
+    function placeOfText(range, width, height) {
+        const places = Array.from(range.getClientRects(), (rect) => placeOfRect(rect, width, height));
+        if (places.includes("on")) {
+            return "on";
         }
-        const walker = frameDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        let offset = 0;
-        let node = walker.nextNode();
-        while (node) {
-            if (node === range.startContainer) {
-                return offset + range.startOffset;
+        if (places.length === 0) {
+            return "none";
+        }
+        return places.includes("after") ? "after" : "before";
+    }
+
+    // The first non-whitespace character of a text node that isn't before the page, or -1.
+    function firstCharNotBeforePage(range, node, width, height) {
+        const text = node.textContent;
+        for (let index = 0; index < text.length; index++) {
+            if (/\S/u.test(text[index])) {
+                range.setStart(node, index);
+                range.setEnd(node, index + 1);
+                const rect = range.getClientRects()[0];
+                if (rect && placeOfRect(rect, width, height) !== "before") {
+                    return index;
+                }
             }
-            offset += node.textContent.length;
-            node = walker.nextNode();
         }
-        return null;
+        return -1;
     }
 
     function getCharOffsetAtViewportStart() {
         const frameDocument = elements.frame.contentDocument;
-        if (!frameDocument?.body) {
+        const root = getActiveSectionElement();
+        if (!frameDocument || !root) {
             return null;
         }
 
-        const frameHeight = Math.max(1, elements.frame.clientHeight);
-        for (const fraction of CHAR_OFFSET_SAMPLE_Y_FRACTIONS) {
-            const range = getCaretRangeAtPoint(frameDocument, CHAR_OFFSET_SAMPLE_INSET_X, Math.round(frameHeight * fraction));
-            const offset = textOffsetOfRange(frameDocument, range);
-            if (offset !== null) {
-                return offset;
+        const width = elements.frame.clientWidth;
+        const height = elements.frame.clientHeight;
+        const nodes = [];
+        const starts = [];
+        const walker = frameDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let offset = 0;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (/\S/u.test(node.textContent)) {
+                nodes.push(node);
+                starts.push(offset);
+            }
+            offset += node.textContent.length;
+        }
+
+        // Text before the page is a prefix of the chapter's text nodes, so binary-search for the first
+        // node that isn't all before it: measuring every node took tens of milliseconds a page turn near
+        // the end of a long chapter. A node with no box (hidden) is judged by the next one that has one.
+        const range = frameDocument.createRange();
+        const placeOfNode = (index) => {
+            range.selectNodeContents(nodes[index]);
+            return placeOfText(range, width, height);
+        };
+        let low = 0;
+        let high = nodes.length;
+        while (low < high) {
+            const middle = Math.floor((low + high) / 2);
+            let probe = middle;
+            let place = placeOfNode(probe);
+            while (place === "none" && probe + 1 < high) {
+                probe++;
+                place = placeOfNode(probe);
+            }
+            if (place === "before") {
+                low = probe + 1;
+            } else {
+                high = middle;
+            }
+        }
+
+        // A page with no text on it (an image filling it) gives the text that follows.
+        for (let index = low; index < nodes.length; index++) {
+            const charIndex = firstCharNotBeforePage(range, nodes[index], width, height);
+            if (charIndex >= 0) {
+                return starts[index] + charIndex;
             }
         }
         return null;
@@ -926,10 +982,10 @@
         return null;
     }
 
-    // A saved offset often points into whitespace rather than at a glyph -- typically the "\n"
-    // text nodes sitting directly between a chapter's block elements, which is exactly where
-    // getCharOffsetAtViewportStart's caret sample lands when the top of a page falls between two
-    // paragraphs. That whitespace isn't rendered, so a Range there has no client rects, and
+    // A saved offset can point into whitespace rather than at a glyph -- typically the "\n"
+    // text nodes sitting directly between a chapter's block elements, which is where positions
+    // saved by earlier versions (sampled with caretRangeFromPoint) land when the top of a page fell
+    // between two paragraphs. That whitespace isn't rendered, so a Range there has no client rects, and
     // scrollRangeIntoView's element fallback then measures the enclosing <section> -- whose box
     // starts at the chapter's first column -- sending the reader back to page 0. Skip forward to
     // the first non-whitespace character at or after the offset (the text that was actually at
@@ -993,8 +1049,11 @@
             return false;
         }
 
+        // The page the character is on: the one whose span it starts in. Rounding instead sent a
+        // character past the middle of the screen (in a two-column spread's right-hand column) to the
+        // next page. The pixel's slack absorbs a rect a fraction left of its page's edge.
         const targetLeft = scroller.scrollLeft + rect.left;
-        state.currentPage = Math.max(0, Math.min(state.pageCount - 1, Math.round(targetLeft / state.viewportWidth)));
+        state.currentPage = Math.max(0, Math.min(state.pageCount - 1, Math.floor((targetLeft + 1) / state.viewportWidth)));
         scrollToCurrentPage();
         return true;
     }
@@ -1084,12 +1143,16 @@
     // read the page being LEFT -- every saved position lagged a page (a whole spread, in
     // two-column mode) behind where the reader really was. Instant scrolls (setLocator, resize,
     // chapter changes) are already in place, so they still report synchronously. Only the newest
-    // request reports: a page turn made mid-animation supersedes the one before it.
+    // request reports: a page turn made mid-animation supersedes the one before it. A scroll still
+    // moving after the timeout (a long jump, such as End or the progress slider, on a busy device) is
+    // finished at once rather than sampled on the way: sampled there, the offset was a page the reader
+    // was only passing over, and another device then opened that page instead of this one.
     const SCROLL_SETTLE_TIMEOUT_MS = 1000;
 
     function reportLocationWhenScrollSettles() {
         const token = ++state.locationReportToken;
         const startedAt = performance.now();
+        let finishedScroll = false;
         const report = () => {
             if (token !== state.locationReportToken) {
                 return;
@@ -1098,7 +1161,11 @@
             const isSettled = !scroller ||
                 state.settings.paginationMode === "scroll" ||
                 Math.abs(scroller.scrollLeft - getCurrentPageScrollLeft()) <= 1;
-            if (!isSettled && performance.now() - startedAt < SCROLL_SETTLE_TIMEOUT_MS) {
+            if (!isSettled && !finishedScroll) {
+                if (performance.now() - startedAt >= SCROLL_SETTLE_TIMEOUT_MS) {
+                    scroller.scrollTo({ left: getCurrentPageScrollLeft(), behavior: "instant" });
+                    finishedScroll = true;
+                }
                 window.requestAnimationFrame(report);
                 return;
             }
@@ -1110,7 +1177,8 @@
                 resourceHref: item.href,
                 page: state.currentPage,
                 pageCount: state.pageCount,
-                charOffset: getCharOffsetAtViewportStart() ?? -1
+                charOffset: getCharOffsetAtViewportStart() ?? -1,
+                setByApp: state.locationSetByApp
             });
         };
         report();
@@ -1352,8 +1420,20 @@
         setReaderChromeVisible(elements.readerShell.classList.contains("reader-shell--immersive"));
     }
 
+    // The user touching, clicking, scrolling or pressing a key in the reader: whatever it reports next is theirs.
+    const USER_INPUT_EVENTS = ["pointerdown", "touchstart", "wheel", "keydown"];
+
+    function installUserInputHandlers(target) {
+        for (const type of USER_INPUT_EVENTS) {
+            target.addEventListener(type, () => {
+                state.locationSetByApp = false;
+            }, { capture: true, passive: true });
+        }
+    }
+
     function installFrameInputHandlers(frameDocument) {
         installSelectionLookupHandler(frameDocument);
+        installUserInputHandlers(frameDocument);
 
         let pointerStart = null;
         frameDocument.addEventListener("click", (event) => {
@@ -1379,8 +1459,12 @@
 
         frameDocument.addEventListener("pointerdown", (event) => {
             if (!isInteractiveTarget(event.target)) {
-                pointerStart = { time: Date.now(), x: event.clientX };
+                pointerStart = { time: Date.now(), x: event.clientX, y: event.clientY };
             }
+        });
+
+        frameDocument.addEventListener("pointercancel", () => {
+            pointerStart = null;
         });
 
         frameDocument.addEventListener("pointerup", (event) => {
@@ -1390,9 +1474,10 @@
             }
 
             const distance = event.clientX - pointerStart.x;
+            const across = Math.abs(event.clientY - pointerStart.y);
             const elapsed = Date.now() - pointerStart.time;
             pointerStart = null;
-            if (elapsed < 900 && Math.abs(distance) >= MIN_SWIPE_DISTANCE) {
+            if (isSwipe(event.pointerType, distance, across, elapsed)) {
                 event.preventDefault();
                 if (distance < 0) {
                     goNext();
@@ -1402,8 +1487,17 @@
             }
         });
 
+        frameDocument.addEventListener("wheel", turnPageOnSidewaysWheel, { passive: false });
         frameDocument.addEventListener("keydown", handleNavigationKey);
         const scroller = frameDocument.scrollingElement;
+        // Anything else that scrolls the book (selecting text past the page's edge, say) comes to rest on a
+        // whole page: the nearest, which the scroll listener below has already made the current one.
+        scroller?.addEventListener("scrollend", () => {
+            if (state.isReady && state.settings.paginationMode !== "scroll" &&
+                Math.abs(scroller.scrollLeft - getCurrentPageScrollLeft()) > 1) {
+                scrollToCurrentPage("smooth");
+            }
+        });
         scroller?.addEventListener("scroll", () => {
             if (!state.isReady || state.viewportWidth <= 0) {
                 return;
@@ -1423,6 +1517,58 @@
                 updateUi();
             }
         }, { passive: true });
+    }
+
+    // A finger (or pen) dragged mostly sideways past the swipe distance turns the page, however slowly: the browser
+    // doesn't pan the pages (touch-action), so the drag turns a whole page or none. A mouse drag has to be quick, as
+    // a slow one is selecting text.
+    function isSwipe(pointerType, distance, across, elapsed) {
+        if (Math.abs(distance) < MIN_SWIPE_DISTANCE) {
+            return false;
+        }
+        return pointerType === "mouse" ? elapsed < 900 : Math.abs(distance) > across;
+    }
+
+    // Two fingers on a touchpad scroll the pages sideways; left to the browser, that stopped wherever the fingers
+    // did, between two pages. One gesture turns one whole page instead: its scroll events are added up until they
+    // pass a threshold, and the rest of the gesture (until it pauses) is ignored.
+    const WHEEL_TURN_DISTANCE = 60;
+    const WHEEL_GESTURE_GAP_MS = 250;
+    const wheelGesture = { distance: 0, turned: false, timer: 0 };
+
+    function turnPageOnSidewaysWheel(event) {
+        if (state.settings.paginationMode === "scroll" || event.ctrlKey) {
+            return;
+        }
+        // A mouse wheel turned with Shift held scrolls sideways too. Up-and-down scrolling is left alone.
+        const shifted = event.shiftKey && event.deltaX === 0;
+        const sideways = shifted ? event.deltaY : event.deltaX;
+        const upAndDown = shifted ? 0 : event.deltaY;
+        if (Math.abs(sideways) <= Math.abs(upAndDown)) {
+            return;
+        }
+
+        event.preventDefault();
+        window.clearTimeout(wheelGesture.timer);
+        wheelGesture.timer = window.setTimeout(() => {
+            wheelGesture.distance = 0;
+            wheelGesture.turned = false;
+        }, WHEEL_GESTURE_GAP_MS);
+        if (wheelGesture.turned) {
+            return;
+        }
+
+        // deltaMode 1 counts lines, 2 pages; 0 (pixels) is what touchpads send.
+        const scale = [1, 16, state.viewportWidth][event.deltaMode] ?? 1;
+        wheelGesture.distance += sideways * scale;
+        if (Math.abs(wheelGesture.distance) >= WHEEL_TURN_DISTANCE) {
+            wheelGesture.turned = true;
+            if (wheelGesture.distance > 0) {
+                goNext();
+            } else {
+                goPrevious();
+            }
+        }
     }
 
     function handleNavigationKey(event) {
@@ -1772,6 +1918,7 @@
         elements.settingsReset.addEventListener("click", () => setSettings(DEFAULT_SETTINGS));
         updateSettingsControls();
         document.addEventListener("keydown", handleNavigationKey);
+        installUserInputHandlers(document);
         window.addEventListener("resize", () => {
             window.clearTimeout(state.resizeTimer);
             state.resizeTimer = window.setTimeout(() => {
@@ -1790,6 +1937,7 @@
     }
 
     function setLocator(resourceHref, page = 0, charOffset = -1) {
+        state.locationSetByApp = true;
         if (!resourceHref) {
             updateUi();
             return;
@@ -1934,6 +2082,10 @@
         state.spine = [];
         state.toc = [];
         state.progressSeek = { isLoading: false, pendingValue: null, behavior: "auto" };
+        // Where a book opens (its first chapter, then the position the app sends) is the app's doing, not the
+        // user's, until they touch, scroll or press a key. Reported as theirs, the first chapter was pushed to
+        // other devices as the newest position, over the one the app was about to open.
+        state.locationSetByApp = true;
         hideLookupButton();
         setReaderChromeVisible(false);
         elements.contentsList.replaceChildren();

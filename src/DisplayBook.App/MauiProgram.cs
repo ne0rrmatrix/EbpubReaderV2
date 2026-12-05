@@ -28,11 +28,14 @@ public static class MauiProgram
 #if MAUI_DEVFLOW
 		builder.AddMauiDevFlowAgent();
 
-		// The agent adds a handler to every HttpClient that reads each whole response so it can record it. The
-		// catalog client can't go through it: its feeds can be megabytes (Calibre's "By Newest" lists the whole
-		// library), and books download through it. The agent's read of a large response failed partway, it ignored
-		// the failure, and the app was left with a half-read response it couldn't read again ("The stream was
-		// already consumed"). Registered after the agent, so this runs after it has added its handler.
+		// The agent adds a handler to every HttpClient that reads each whole response so it can record it. Two clients
+		// can't go through it. The sync client's watch on the open book's position is a stream that never ends, so its
+		// request never completes and no position from another device ever arrives. The catalog client's feeds can be
+		// megabytes (Calibre's "By Newest" lists the whole library), and books download through it: the agent's read
+		// of a large response failed partway, it ignored the failure, and the app was left with a half-read response
+		// it couldn't read again ("The stream was already consumed"). Registered after the agent, so these run after
+		// it has added its handler.
+		RemoveDevFlowHttpHandler(builder.Services.AddHttpClient(SyncConstants.HttpClientName));
 		RemoveDevFlowHttpHandler(builder.Services.AddHttpClient(OpdsConstants.HttpClientName));
 #endif
 

@@ -138,9 +138,9 @@ public partial class ReaderPage : ContentPage
 		Reader.ReaderError += OnReaderError;
 	}
 
-	private void OnLocationChanged(object? sender, EpubLocator locator)
+	private void OnLocationChanged(object? sender, ReaderLocationChangedEventArgs e)
 	{
-		progressStore.Save(bookId, locator);
+		progressStore.Save(bookId, e.Locator);
 	}
 
 	private void OnReaderError(object? sender, string message)
@@ -167,7 +167,7 @@ public sealed record EpubLocator(
 	int CharOffset = -1);
 ```
 
-`ResourceHref` identifies the current spine resource, exactly as the package's spine lists it. `CharOffset` is a character offset into that resource's text, so it identifies the same place in the book whatever the screen size, font or pagination; `-1` means unknown. `Page` is zero-based and `PageCount` is the number of pages in that resource at the current layout, which is only meaningful on the device that reported them (for a "Page N of M" label, for example). Save all four values and pass them back through `StartLocator` when opening the same book again; the reader resumes at `CharOffset` when it is set, and at `Page` otherwise.
+`ResourceHref` identifies the current spine resource, exactly as the package's spine lists it. `CharOffset` is the character offset, into that resource's text, of the first character on the page, so it identifies the same place in the book whatever the screen size, font or pagination, and the reader resumes at the page of its own layout that shows that character; `-1` means unknown. `Page` is zero-based and `PageCount` is the number of pages in that resource at the current layout, which is only meaningful on the device that reported them (for a "Page N of M" label, for example). Save all four values and pass them back through `StartLocator` when opening the same book again; the reader resumes at `CharOffset` when it is set, and at `Page` otherwise.
 
 To move an already loaded reader to another position:
 
@@ -219,7 +219,7 @@ The reader's web page (the "shell") is loaded once per `EpubReaderView`, not onc
 | Event | Payload | Description |
 | --- | --- | --- |
 | `ReaderReady` | `EventArgs` | Raised when the initial reader content and locator setup are ready. |
-| `LocationChanged` | `EpubLocator` | Raised when the current resource or page changes. Use this to persist reading progress. |
+| `LocationChanged` | `ReaderLocationChangedEventArgs` | Raised when the current resource or page changes, with the new `Locator`. Use this to persist reading progress. `IsSetByApp` is true when the reader got there because the host sent it (`StartLocator`, `SetLocatorAsync`) and the user hasn't touched the reader since: save it, but don't treat it as a new place the user read to (DisplayBook doesn't sync it to other devices). |
 | `ExitRequested` | `EventArgs` | Raised when the reader's exit/back action is requested. |
 | `SettingsRequested` | `EventArgs` | Raised when the reader requests settings UI. |
 | `ThemeChanged` | `string` | Raised when the active reader theme changes. The value is `original`, `paper`, `sepia`, or `night`. |

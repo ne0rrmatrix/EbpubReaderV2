@@ -59,7 +59,7 @@ The JavaScript sends these messages (`ReaderBridgeMessageTypes`):
 | --- | --- |
 | `shellReady` | The reader page has loaded and can accept a book |
 | `readerReady` | A book has opened |
-| `locationChanged` | The reading position changed |
+| `locationChanged` | The reading position changed. `setByApp` says whether the app put it there (`setLocator`) rather than the user |
 | `readerError` | Something failed |
 | `themeChanged` | The theme changed |
 | `chromeVisibilityChanged` | The toolbar was shown or hidden |
@@ -103,7 +103,7 @@ Libraries from older versions stored books as extracted folders. On first launch
 A position is an `EpubLocator(ResourceHref, Page, PageCount, CharOffset)`:
 
 - **`ResourceHref`** is the chapter's href exactly as the package's spine lists it. It is the cross-device sync key, so its format must never change.
-- **`CharOffset`** is a character offset into the current chapter's text, found from the point on screen and counted over the text nodes of the visible `<section>` only. It finds the same place in the text whatever the screen size, font or pagination, so the reader resumes from it.
+- **`CharOffset`** is the offset of the page's first character (the first non-whitespace character whose glyph is on screen) into the current chapter's text, counted over the text nodes of the visible `<section>` only. It finds the same place in the text whatever the screen size, font or pagination, so the reader resumes at the page of its own layout that shows that character. The page number can differ: a page holds more or less text on another screen.
 - **`Page` and `PageCount`** are layout-dependent and only meaningful on the device that reported them; they feed the "Page N of M" label and are the fallback when `CharOffset` is unknown.
 
 Positions are saved per book in SQLite and, when signed in, synced; see [Cross-device sync](sync.md).

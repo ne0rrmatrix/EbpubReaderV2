@@ -1,5 +1,39 @@
 import { test, expect, payload, spine } from "./support/reader.js";
 
+/** Does `action` and returns the position the reader reports after it (the newest one that matches). */
+async function locationAfter(reader, action, predicate = () => true) {
+    const before = reader.messages.length;
+    await action();
+    const matches = () => reader.messages.slice(before).filter((message) => message.type === "locationChanged" && predicate(message.payload));
+    await expect.poll(() => matches().length, { message: "locationChanged" }).toBeGreaterThan(0);
+    return matches().at(-1).payload;
+}
+
+/** How far, in pixels, the book is scrolled from the nearest page boundary: 0 when a whole page is on screen. */
+function pageOffset(reader) {
+    return reader.frame.locator("html").evaluate((root) => {
+        const left = root.ownerDocument.scrollingElement.scrollLeft;
+        const width = root.clientWidth;
+        return Math.round(Math.abs(left - Math.round(left / width) * width));
+    });
+}
+
+/** Pages through a chapter from its start, returning each page's reported position and its first character on screen. */
+async function readThroughChapter(reader, href) {
+    let position = await locationAfter(reader, () => reader.call("setLocator", href, 0, -1),
+        (location) => location.resourceHref === href && location.page === 0);
+    const positions = [];
+    for (;;) {
+        positions.push({ ...position, firstOnScreen: (await reader.visibleCharacters()).first });
+        if (position.page >= position.pageCount - 1) {
+            return positions;
+        }
+        const next = position.page + 1;
+        position = await locationAfter(reader, () => reader.frame.locator("body").press("ArrowRight"),
+            (location) => location.resourceHref === href && location.page === next);
+    }
+}
+
 test.describe("booting", () => {
     test("reports shellReady and starts with the toolbar hidden", async ({ reader }) => {
         await reader.open();
@@ -55,6 +89,21 @@ test.describe("opening a publication", () => {
         expect(await reader.call("isReaderAlive")).toBe(true);
         // The cover chapter is a single image, laid out as a cover page.
         await expect(reader.frame.locator("html")).toHaveClass(/cover-page/u);
+    });
+
+    // Where a book opens is the app's doing, not the user's: reported as theirs, the first chapter was synced to other
+    // devices as the newest position, over the one the app was about to open. A resize re-reports the position with no
+    // input from the user, so it still counts as set by the app.
+    test("a book's opening position is reported as set by the app", async ({ reader }) => {
+        await reader.open();
+        await reader.load();
+        const before = reader.messages.length;
+        const reported = () => reader.messages.slice(before).filter((message) => message.type === "locationChanged");
+
+        await reader.page.setViewportSize({ width: 900, height: 500 });
+
+        await expect.poll(() => reported().length).toBeGreaterThan(0);
+        expect(reported().map((message) => message.payload.setByApp)).not.toContain(false);
     });
 
     test("rejects a publication without a spine", async ({ reader }) => {
@@ -191,6 +240,30 @@ test.describe("turning pages", () => {
         await expect(reader.location()).toHaveText(/^Chapter One · Page (\d+) of \1$/u);
     });
 
+    // The app syncs the reported position to other devices, which resume by its character offset: going back into a
+    // chapter has to report where it lands, its last page, not the chapter's start.
+    test("going back into the previous chapter reports its last page", async ({ reader }) => {
+        await reader.frame.locator("body").press("End");
+        const end = await reader.waitForMessage("locationChanged", (location) =>
+            location.resourceHref === spine[1].href && location.page === location.pageCount - 1 && location.pageCount > 1);
+        await reader.frame.locator("body").press("ArrowRight");
+        await reader.waitForMessage("locationChanged", (location) => location.resourceHref === spine[2].href);
+        const before = reader.messages.length;
+
+        await reader.frame.locator("body").press("ArrowLeft");
+        await expect(reader.location()).toHaveText(/^Chapter One · Page (\d+) of \1$/u);
+        await expect.poll(() => reader.messages.slice(before).filter((message) => message.type === "locationChanged").length).toBeGreaterThan(0);
+        await reader.page.waitForTimeout(500);
+
+        const reported = reader.messages.slice(before).filter((message) => message.type === "locationChanged").map((message) => message.payload);
+        expect(reported.at(-1)).toMatchObject({
+            resourceHref: spine[1].href,
+            page: end.payload.pageCount - 1,
+            pageCount: end.payload.pageCount,
+            charOffset: end.payload.charOffset
+        });
+    });
+
     test("tapping the edges turns pages and the middle toggles the toolbar", async ({ reader }) => {
         const box = await reader.page.locator("#page").boundingBox();
         await reader.page.mouse.click(box.x + box.width * 0.95, box.y + box.height / 2);
@@ -217,6 +290,60 @@ test.describe("turning pages", () => {
         // Too short to count as a swipe.
         await swipe(300, 320);
         await expect(reader.location()).toHaveText(/Page 1 of/u);
+    });
+
+    // A page turns whole or not at all. A finger dragged slowly across the page used to be panned by the browser
+    // itself, which takes the touch over (the page never sees it lift) and stopped the book wherever the finger did,
+    // partway between two pages. The browser no longer pans the pages sideways; the drag turns the page instead.
+    test("a finger dragged slowly across the page turns it whole", async ({ reader }) => {
+        await reader.frame.locator("body").press("ArrowRight");
+        await expect(reader.location()).toHaveText(/Page 2 of/u);
+        const box = await reader.page.locator("#page").boundingBox();
+        const session = await reader.page.context().newCDPSession(reader.page);
+        const drag = (xDistance) => session.send("Input.synthesizeScrollGesture", {
+            x: Math.round(box.x + box.width / 2),
+            y: Math.round(box.y + box.height / 2),
+            xDistance,
+            yDistance: 0,
+            speed: 100,
+            gestureSourceType: "touch"
+        });
+
+        await drag(-150);
+        await expect(reader.location()).toHaveText(/Page 3 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
+
+        await drag(150);
+        await expect(reader.location()).toHaveText(/Page 2 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
+    });
+
+    test("the browser doesn't pan pages sideways, but scrolls a continuous book", async ({ reader }) => {
+        const touchAction = () => reader.frame.locator("html").evaluate((root) => getComputedStyle(root).touchAction);
+        expect(await touchAction()).toBe("pan-y pinch-zoom");
+
+        await reader.showChrome();
+        await reader.page.locator("#settings-toggle").click();
+        await reader.page.locator('select[name="paginationMode"]').selectOption("scroll");
+
+        await expect.poll(touchAction).toBe("auto");
+    });
+
+    // Two fingers on a touchpad scroll sideways: that turns a whole page, once per gesture.
+    test("a sideways touchpad scroll turns a whole page", async ({ reader }) => {
+        const box = await reader.page.locator("#page").boundingBox();
+        await reader.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+
+        for (let step = 0; step < 4; step++) {
+            await reader.page.mouse.wheel(30, 0);
+        }
+
+        await expect(reader.location()).toHaveText(/Page 2 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
+        await reader.page.waitForTimeout(400);
+        await reader.page.mouse.wheel(-120, 0);
+        await expect(reader.location()).toHaveText(/Page 1 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
     });
 
     test("the progress slider jumps through the book", async ({ reader }) => {
@@ -431,6 +558,94 @@ test.describe("positions from the app", () => {
 
         await expect(reader.location()).toHaveText(/^Chapter Two · Page 3 of/u);
         await reader.waitForMessage("locationChanged", (message) => message.resourceHref === spine[2].href && message.page === 2);
+    });
+
+    // What another device's position does when the app applies it: a chapter's last page, captured where that page
+    // was reported, has to open there, not at the chapter's start.
+    test("setLocator opens another chapter at the last page it reported", async ({ reader }) => {
+        await reader.call("setLocator", spine[1].href, 0, -1);
+        await reader.frame.locator("body").press("End");
+        const end = await reader.waitForMessage("locationChanged", (location) =>
+            location.resourceHref === spine[1].href && location.page === location.pageCount - 1 && location.pageCount > 1);
+        await reader.call("setLocator", spine[2].href, 0, -1);
+        await expect(reader.location()).toHaveText(/^Chapter Two · Page 1 of/u);
+
+        await reader.call("setLocator", spine[1].href, end.payload.page, end.payload.charOffset);
+
+        await expect(reader.location()).toHaveText(/^Chapter One · Page (\d+) of \1$/u);
+    });
+
+    // The same, with the position captured on a narrow device (a tablet) and applied on a wide one (a desktop window
+    // with two columns), as when it's synced from one to the other: it opens the page showing where the tablet's last
+    // page starts. Here that's the spread before the last, which has all but the chapter's final line.
+    test("setLocator opens a last page captured in a different layout where its text is", async ({ reader }) => {
+        await reader.page.setViewportSize({ width: 420, height: 800 });
+        await reader.call("setLocator", spine[1].href, 0, -1);
+        await reader.frame.locator("body").press("End");
+        const end = await reader.waitForMessage("locationChanged", (location) =>
+            location.resourceHref === spine[1].href && location.page === location.pageCount - 1 && location.pageCount > 1);
+        const { first: lastPageStart } = await reader.visibleCharacters();
+        await reader.page.setViewportSize({ width: 1400, height: 800 });
+        await reader.call("setLocator", spine[2].href, 0, -1);
+        await expect(reader.location()).toHaveText(/^Chapter Two · Page 1 of/u);
+
+        const opened = await locationAfter(reader, () => reader.call("setLocator", spine[1].href, end.payload.page, end.payload.charOffset),
+            (location) => location.resourceHref === spine[1].href);
+
+        expect(opened.page).toBeGreaterThan(0);
+        const { first, last } = await reader.visibleCharacters();
+        expect(lastPageStart).toBeGreaterThanOrEqual(first);
+        expect(lastPageStart).toBeLessThanOrEqual(last);
+    });
+
+    // The app syncs only the user's moves: where the reader arrives because the app sent it isn't a new position.
+    test("positions the app sets are reported as such until the user moves on", async ({ reader }) => {
+        await reader.call("setLocator", spine[2].href, 0, -1);
+        const set = await reader.waitForMessage("locationChanged", (location) => location.resourceHref === spine[2].href && location.page === 0);
+        expect(set.payload.setByApp).toBe(true);
+
+        await reader.frame.locator("body").press("ArrowRight");
+
+        const moved = await reader.waitForMessage("locationChanged", (location) => location.resourceHref === spine[2].href && location.page === 1);
+        expect(moved.payload.setByApp).toBe(false);
+    });
+
+    // A position is the first character on the page, so another device, whatever its page size, opens the page of its
+    // own layout that shows the text the reader had reached. The last page, only partly filled, too.
+    test("positions report the first character on the page", async ({ reader }) => {
+        await reader.page.setViewportSize({ width: 420, height: 800 });
+
+        for (const position of await readThroughChapter(reader, spine[2].href)) {
+            expect(position.charOffset).toBe(position.firstOnScreen);
+        }
+    });
+
+    for (const [from, to] of [[{ width: 420, height: 800 }, { width: 1400, height: 800 }], [{ width: 1400, height: 800 }, { width: 420, height: 800 }]]) {
+        test(`a position from a ${from.width}px wide window opens the page of a ${to.width}px one that shows it`, async ({ reader }) => {
+            await reader.page.setViewportSize(from);
+            const positions = await readThroughChapter(reader, spine[2].href);
+            await locationAfter(reader, () => reader.page.setViewportSize(to), (location) => location.pageCount !== positions[0].pageCount);
+
+            for (const position of positions) {
+                await locationAfter(reader, () => reader.call("setLocator", position.resourceHref, position.page, position.charOffset),
+                    (location) => location.setByApp);
+                const { first, last } = await reader.visibleCharacters();
+                expect(position.firstOnScreen, `page ${position.page + 1} of ${position.pageCount}`).toBeGreaterThanOrEqual(first);
+                expect(position.firstOnScreen, `page ${position.page + 1} of ${position.pageCount}`).toBeLessThanOrEqual(last);
+            }
+        });
+    }
+
+    test("a position in the right-hand column of a spread opens that spread", async ({ reader }) => {
+        await reader.page.setViewportSize({ width: 1400, height: 800 });
+        await locationAfter(reader, () => reader.call("setLocator", spine[2].href, 0, -1), (location) => location.page === 0);
+        const { fromX: rightOfMiddle } = await reader.visibleCharacters(0.7);
+        expect(rightOfMiddle).not.toBeNull();
+        await locationAfter(reader, () => reader.call("setLocator", spine[2].href, 1, -1), (location) => location.page === 1);
+
+        const opened = await locationAfter(reader, () => reader.call("setLocator", spine[2].href, 1, rightOfMiddle));
+
+        expect(opened.page).toBe(0);
     });
 
     test("setLocator resolves a character offset", async ({ reader }) => {
