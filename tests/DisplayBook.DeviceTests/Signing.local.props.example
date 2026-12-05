@@ -14,8 +14,10 @@
 	                              name matches more than one certificate
 	MacCatalystCodesignProvision  the provisioning profile's name or UUID: a macOS App Development profile
 	                              that includes this Mac. Make one in the Apple Developer portal, or let Xcode's
-	                              automatic signing make it for a throwaway Mac Catalyst project with this
-	                              bundle id.
+	                              automatic signing make it: a throwaway iOS app project with Mac Catalyst on,
+	                              this bundle id and the Keychain Sharing capability, built once for My Mac
+	                              (Mac Catalyst). A free account's Personal Team profile expires after 7 days;
+	                              build that project again to renew it, then update this value if its UUID changed.
 	-->
 	<PropertyGroup>
 		<MacCatalystCodesignKey></MacCatalystCodesignKey>
