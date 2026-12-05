@@ -539,15 +539,10 @@ public sealed partial class OpdsCatalogViewModel(
 		{
 			// Page went away; ignore.
 		}
-		catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
-		{
-			logger.LogWarning(ex, "OPDS feed {Url} needs a sign-in", url);
-			StatusMessage = UnauthorizedMessage;
-		}
 		catch (Exception ex)
 		{
 			logger.LogWarning(ex, "Could not load OPDS feed {Url}", url);
-			StatusMessage = "Could not load this catalog: " + ex.Message;
+			StatusMessage = LoadFailureMessage(ex);
 		}
 		finally
 		{
@@ -557,6 +552,12 @@ public sealed partial class OpdsCatalogViewModel(
 			}
 		}
 	}
+
+	// A server that refused for want of a (right) sign-in says where to fix it; anything else, what went wrong.
+	static string LoadFailureMessage(Exception ex) =>
+		ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized }
+			? UnauthorizedMessage
+			: "Could not load this catalog: " + ex.Message;
 
 	async Task<OpdsFeed?> LoadFeedCoreAsync(string url, CancellationToken ct)
 	{
