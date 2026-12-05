@@ -22,14 +22,6 @@ public sealed partial class ReaderAssetHost
 		return Task.CompletedTask;
 	}
 
-	private static partial Uri CreateViewerUri(string opfRelativePath)
-	{
-		string opf = CreateOpfQuery(opfRelativePath);
-		return new Uri(
-			$"{AppleContentScheme}://{AppleContentHost}/DisplayBookViewer/index.html?opf={opf}",
-			UriKind.Absolute);
-	}
-
 	private static partial Uri CreateShellUri()
 	{
 		return new Uri(

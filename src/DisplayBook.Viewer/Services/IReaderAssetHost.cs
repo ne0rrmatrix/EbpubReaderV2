@@ -8,6 +8,5 @@ public interface IReaderAssetHost
 		Func<string, Task>? bridgeMessageHandler = null,
 		Action<string>? dictionaryLookupRequested = null,
 		CancellationToken cancellationToken = default);
-	Uri GetViewerUri(string opfRelativePath);
 	Uri GetShellUri();
 }
