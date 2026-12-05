@@ -27,6 +27,22 @@ public static class MauiProgram
 
 #if MAUI_DEVFLOW
 		builder.AddMauiDevFlowAgent();
+
+		// The agent adds a handler to every HttpClient that reads each whole response so it can record it. The sync
+		// client's watch on the open book's position is a stream that never ends, so through that handler its request
+		// never completes and no position from another device ever arrives. Registered after the agent, so this runs
+		// after the agent has added its handler.
+		builder.Services.AddHttpClient(SyncConstants.HttpClientName)
+			.ConfigureAdditionalHttpMessageHandlers(static (handlers, _) =>
+			{
+				for (int index = handlers.Count - 1; index >= 0; index--)
+				{
+					if (handlers[index].GetType().Name == "DevFlowHttpHandler")
+					{
+						handlers.RemoveAt(index);
+					}
+				}
+			});
 #endif
 
 #if DEBUG

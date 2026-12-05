@@ -21,8 +21,15 @@ static class FakeRealtimeDatabase
 	static readonly Dictionary<string, string> nodes = [];
 	static readonly List<(string Path, Channel<string> Events)> streams = [];
 
+	/// <summary>
+	/// How long a plain read takes to answer. A real database takes a moment, which lets the reader page appear
+	/// before the book it opens has finished loading; with no delay the book always loads first.
+	/// </summary>
+	public static TimeSpan ReadDelay { get; set; }
+
 	public static void Serve()
 	{
+		ReadDelay = TimeSpan.Zero;
 		lock (gate)
 		{
 			nodes.Clear();
@@ -35,8 +42,19 @@ static class FakeRealtimeDatabase
 		}
 
 		string host = new Uri(FirebaseOptions.DatabaseUrl).Host;
-		FakeNetwork.Firebase.On(request => request.RequestUri!.Host == host, Respond);
+		FakeNetwork.Firebase.On(request => request.RequestUri!.Host == host, async request =>
+		{
+			if (request.Method == HttpMethod.Get && !IsStream(request) && ReadDelay > TimeSpan.Zero)
+			{
+				await Task.Delay(ReadDelay);
+			}
+
+			return Respond(request);
+		});
 	}
+
+	static bool IsStream(HttpRequestMessage request) =>
+		request.Headers.Accept.Any(accept => accept.MediaType == "text/event-stream");
 
 	/// <summary>
 	/// Saves a position as another device would. With <paramref name="streamIt"/> it also goes to every open watch,
@@ -77,7 +95,7 @@ static class FakeRealtimeDatabase
 		lock (gate)
 		{
 			string value = nodes.GetValueOrDefault(path) ?? "null";
-			if (!request.Headers.Accept.Any(accept => accept.MediaType == "text/event-stream"))
+			if (!IsStream(request))
 			{
 				return FakeServer.Text(HttpStatusCode.OK, value);
 			}
