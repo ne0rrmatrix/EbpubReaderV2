@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace DisplayBook.App.Services;
 
@@ -19,7 +20,7 @@ sealed record AuthenticationChallenge(string Scheme, IReadOnlyDictionary<string,
 /// MD5 and SHA-256, with or without -sess, qop=auth). Calibre's content server uses Digest over plain HTTP and Basic over
 /// HTTPS, which is why both are needed. Pure functions; <see cref="OpdsAuthenticationHandler"/> uses them per request.
 /// </summary>
-static class HttpAuthentication
+static partial class HttpAuthentication
 {
 	/// <summary>The challenge to answer from a 401's WWW-Authenticate headers: Digest when offered, else Basic.</summary>
 	public static AuthenticationChallenge? ParseChallenge(IEnumerable<AuthenticationHeaderValue> challenges)
@@ -140,60 +141,21 @@ static class HttpAuthentication
 	// name=value pairs separated by commas, values optionally quoted (with \-escapes inside quotes).
 	static Dictionary<string, string> ParseParameters(string? parameter)
 	{
-		Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
-		if (string.IsNullOrEmpty(parameter))
+		Dictionary<string, string> result = [with(StringComparer.OrdinalIgnoreCase)];
+		// A parameter given twice: the last one counts.
+		foreach (GroupCollection groups in AuthParameter().Matches(parameter ?? string.Empty).Select(match => match.Groups))
 		{
-			return result;
-		}
-
-		int index = 0;
-		while (index < parameter.Length)
-		{
-			while (index < parameter.Length && (parameter[index] == ',' || char.IsWhiteSpace(parameter[index])))
-			{
-				index++;
-			}
-
-			int equals = parameter.IndexOf('=', index);
-			if (equals < 0)
-			{
-				break;
-			}
-
-			string name = parameter[index..equals].Trim();
-			index = equals + 1;
-			StringBuilder value = new();
-			if (index < parameter.Length && parameter[index] == '"')
-			{
-				index++;
-				while (index < parameter.Length && parameter[index] != '"')
-				{
-					if (parameter[index] == '\\' && index + 1 < parameter.Length)
-					{
-						index++;
-					}
-
-					value.Append(parameter[index]);
-					index++;
-				}
-
-				index++;
-			}
-			else
-			{
-				while (index < parameter.Length && parameter[index] != ',')
-				{
-					value.Append(parameter[index]);
-					index++;
-				}
-			}
-
-			if (name.Length > 0)
-			{
-				result[name] = value.ToString().Trim();
-			}
+			result[groups["name"].Value] = groups["quoted"].Success
+				? QuotedEscape().Replace(groups["quoted"].Value, "$1")
+				: groups["token"].Value.Trim();
 		}
 
 		return result;
 	}
+
+	[GeneratedRegex("""(?<name>[^=,\s]+)\s*=\s*(?:"(?<quoted>(?:[^"\\]|\\.)*)"|(?<token>[^,]*))""")]
+	private static partial Regex AuthParameter();
+
+	[GeneratedRegex(@"\\(.)")]
+	private static partial Regex QuotedEscape();
 }

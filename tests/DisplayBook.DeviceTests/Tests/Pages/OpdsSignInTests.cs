@@ -17,7 +17,7 @@ public class OpdsSignInTests : OpdsPageTest
 
 	static IOpdsServerRepository Servers => TestApp.GetService<IOpdsServerRepository>();
 
-	static Task SaveServerAsync(string? userName = FakeSignIn.UserName, string? password = FakeSignIn.Password, string? apiKey = null) =>
+	static Task<OpdsServer> SaveServerAsync(string? userName = FakeSignIn.UserName, string? password = FakeSignIn.Password, string? apiKey = null) =>
 		Servers.AddAsync(new OpdsServer { Id = serverId, Name = "Desk", Url = FakeCalibre.Root, Username = userName, Password = password, ApiKey = apiKey });
 
 	static int RequestsFor(string url) => FakeNetwork.Opds.Requests.Count(request => request.Url == url);

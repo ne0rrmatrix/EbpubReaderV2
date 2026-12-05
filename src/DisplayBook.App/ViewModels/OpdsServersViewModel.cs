@@ -282,8 +282,8 @@ public sealed partial class OpdsServersViewModel : ObservableObject, IDisposable
 	/// </summary>
 	internal async Task EditServerAsync(OpdsServerDisplayModel model)
 	{
-		OpdsServer saved = servers.GetById(model.Server.Id) ?? servers.FindByUrl(model.Url) ?? await servers.AddAsync(model.Server);
-		await Shell.Current.GoToAsync($"opds/server?id={Uri.EscapeDataString(saved.Id)}");
+		OpdsServer profile = servers.GetById(model.Server.Id) ?? servers.FindByUrl(model.Url) ?? await servers.AddAsync(model.Server);
+		await Shell.Current.GoToAsync($"opds/server?id={Uri.EscapeDataString(profile.Id)}");
 	}
 
 	#pragma warning disable S2325 // Mark members as static
