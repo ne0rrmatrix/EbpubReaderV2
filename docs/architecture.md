@@ -59,7 +59,7 @@ The JavaScript sends these messages (`ReaderBridgeMessageTypes`):
 | --- | --- |
 | `shellReady` | The reader page has loaded and can accept a book |
 | `readerReady` | A book has opened |
-| `locationChanged` | The reading position changed |
+| `locationChanged` | The reading position changed. `setByApp` says whether the app put it there (`setLocator`) rather than the user |
 | `readerError` | Something failed |
 | `themeChanged` | The theme changed |
 | `chromeVisibilityChanged` | The toolbar was shown or hidden |

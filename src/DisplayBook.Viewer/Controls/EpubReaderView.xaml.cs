@@ -132,7 +132,7 @@ public partial class EpubReaderView : ContentView
 
 	public event EventHandler<ReaderMessageEventArgs>? MessageReceived;
 	public event EventHandler? ReaderReady;
-	public event EventHandler<EpubLocator>? LocationChanged;
+	public event EventHandler<ReaderLocationChangedEventArgs>? LocationChanged;
 	public event EventHandler? ExitRequested;
 	public event EventHandler? SettingsRequested;
 	public event EventHandler<string>? ThemeChanged;
@@ -662,7 +662,10 @@ public partial class EpubReaderView : ContentView
 			CompleteInitialReaderReady();
 		}
 
-		LocationChanged?.Invoke(this, locator);
+		bool isSetByApp = message.Payload.ValueKind == JsonValueKind.Object &&
+			message.Payload.TryGetProperty("setByApp", out JsonElement setByApp) &&
+			setByApp.ValueKind == JsonValueKind.True;
+		LocationChanged?.Invoke(this, new ReaderLocationChangedEventArgs(locator, isSetByApp));
 	}
 
 	void HandleThemeChanged(ReaderBridgeMessage message)

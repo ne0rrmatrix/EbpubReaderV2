@@ -110,6 +110,21 @@ public class ReaderPageTests : AppDataTest
 	static async Task NavigateBridgeAsync(EpubReaderView reader, string queryExpression) =>
 		await reader.FindByName<WebView>("ReaderWebView").EvaluateJavaScriptAsync($"window.location.href = 'displaybook://bridge' + {queryExpression}; 'sent'");
 
+	/// <summary>
+	/// Presses keys in the reader, as the user does, so the moves they make are the user's: positions the app sets
+	/// (<see cref="EpubReaderView.SetLocatorAsync"/>) aren't synced.
+	/// </summary>
+	static async Task PressKeysAsync(EpubReaderView reader, params string[] keys) =>
+		await reader.FindByName<WebView>("ReaderWebView").EvaluateJavaScriptAsync(
+			string.Concat(keys.Select(key => $"document.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true }})); ")) + "'pressed'");
+
+	/// <summary>Moves to the next chapter as the user does: to the chapter's last page, then one page on.</summary>
+	static async Task ReadOnToNextChapterAsync(OpenReader open, int index)
+	{
+		await PressKeysAsync(open.Reader, "End", "ArrowRight");
+		await Wait.UntilAsync(() => open.ViewModel.Locator.ResourceHref == Chapter(index), $"the reader to move to chapter {index}", readerTimeout);
+	}
+
 	static async Task<BookSummary?> SavedBookAsync(string bookId) =>
 		await TestApp.GetService<IBookCatalogService>().GetBookAsync(bookId);
 
@@ -425,7 +440,7 @@ public class ReaderPageTests : AppDataTest
 		await SignInAsync();
 		OpenReader open = await OpenAsync(await ImportBookAsync());
 
-		await open.Reader.SetLocatorAsync(new EpubLocator(Chapter(2), 0, 1));
+		await ReadOnToNextChapterAsync(open, 2);
 
 		// The push (after the reader's debounce) comes straight back through the watch, as the database streams
 		// every change to every watcher, this device included.
@@ -439,12 +454,38 @@ public class ReaderPageTests : AppDataTest
 	}
 
 	[UIFact]
+	public async Task SyncedPosition_Accepted_IsNotSyncedBack()
+	{
+		await SignInAsync();
+		OpenReader open = await OpenAsync(await ImportBookAsync());
+		TestDialogs.AnswerNextAlert(accept: true);
+
+		// Part way into a page, as another device's position usually is: the reader lands on the page holding it and
+		// reports that page's start, a different offset.
+		FakeRealtimeDatabase.SetPosition(open.Book.ContentHash, Chapter(3), DateTimeOffset.UtcNow.AddMinutes(1), charOffset: 5);
+		string? synced = FakeRealtimeDatabase.GetPosition(open.Book.ContentHash);
+		await Wait.UntilAsync(() => open.ViewModel.Locator.ResourceHref == Chapter(3), "the reader to jump to the synced position", readerTimeout);
+
+		// Where it landed is the other device's position, not a new one. Synced back, stamped now, the other device would
+		// offer it back in turn, and the two would keep handing it to each other.
+		await Task.Delay(TimeSpan.FromSeconds(6));
+		Assert.Equal(synced, FakeRealtimeDatabase.GetPosition(open.Book.ContentHash));
+		Assert.DoesNotContain(FakeNetwork.Firebase.Requests, request => request.Method == HttpMethod.Put);
+
+		// Reading on from there is the user's, and is synced.
+		await ReadOnToNextChapterAsync(open, 4);
+		await Wait.UntilAsync(
+			() => FakeRealtimeDatabase.GetPosition(open.Book.ContentHash)?.Contains(Chapter(4), StringComparison.Ordinal) == true,
+			"the user's own move to be pushed",
+			readerTimeout);
+	}
+
+	[UIFact]
 	public async Task ReadingPosition_IsPushedWhenLeavingTheReader()
 	{
 		await SignInAsync();
 		OpenReader open = await OpenAsync(await ImportBookAsync());
-		await open.Reader.SetLocatorAsync(new EpubLocator(Chapter(2), 0, 1));
-		await Wait.UntilAsync(() => open.ViewModel.Locator.ResourceHref == Chapter(2), "the reader to move to chapter 2", readerTimeout);
+		await ReadOnToNextChapterAsync(open, 2);
 
 		await SendBridgeMessageAsync(open.Reader, "requestExit");
 		await TestApp.WaitForPageAsync<LibraryPage>();

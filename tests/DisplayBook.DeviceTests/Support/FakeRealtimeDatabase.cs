@@ -61,9 +61,9 @@ static class FakeRealtimeDatabase
 	/// as the real database sends it; without, it's as if this device's stream was down (the app in the background),
 	/// so it only sees the change when it next reads or reconnects.
 	/// </summary>
-	public static void SetPosition(string contentHash, string resourceHref, DateTimeOffset updatedAt, bool streamIt = true) =>
+	public static void SetPosition(string contentHash, string resourceHref, DateTimeOffset updatedAt, bool streamIt = true, int charOffset = 0) =>
 		Write(PositionPath(contentHash), $$$"""
-			{"resourceHref":"{{{resourceHref}}}","charOffset":0,"page":0,"pageCount":1,"updatedAt":{{{updatedAt.ToUnixTimeMilliseconds()}}}}
+			{"resourceHref":"{{{resourceHref}}}","charOffset":{{{charOffset}}},"page":0,"pageCount":1,"updatedAt":{{{updatedAt.ToUnixTimeMilliseconds()}}}}
 			""", streamIt);
 
 	/// <summary>The position saved for a book, as JSON, or null.</summary>

@@ -108,6 +108,11 @@
         isReady: false,
         loadToken: 0,
         locationReportToken: 0,
+        // Set when the app moves the reader (setLocator: a book's start position, or a position synced from another
+        // device), cleared by the reader's next input from the user. Reported with every locationChanged, so the app
+        // can tell the reader arriving where it was sent from the user reading on: only the latter is a new position
+        // to sync. Sending the former back made two devices hand the same position back and forth.
+        locationSetByApp: false,
         readerReadyNotified: false,
         metadata: { author: "", title: "" },
         /** @type {string | null} */
@@ -1068,12 +1073,16 @@
     // read the page being LEFT -- every saved position lagged a page (a whole spread, in
     // two-column mode) behind where the reader really was. Instant scrolls (setLocator, resize,
     // chapter changes) are already in place, so they still report synchronously. Only the newest
-    // request reports: a page turn made mid-animation supersedes the one before it.
+    // request reports: a page turn made mid-animation supersedes the one before it. A scroll still
+    // moving after the timeout (a long jump, such as End or the progress slider, on a busy device) is
+    // finished at once rather than sampled on the way: sampled there, the offset was a page the reader
+    // was only passing over, and another device then opened that page instead of this one.
     const SCROLL_SETTLE_TIMEOUT_MS = 1000;
 
     function reportLocationWhenScrollSettles() {
         const token = ++state.locationReportToken;
         const startedAt = performance.now();
+        let finishedScroll = false;
         const report = () => {
             if (token !== state.locationReportToken) {
                 return;
@@ -1082,7 +1091,11 @@
             const isSettled = !scroller ||
                 state.settings.paginationMode === "scroll" ||
                 Math.abs(scroller.scrollLeft - getCurrentPageScrollLeft()) <= 1;
-            if (!isSettled && performance.now() - startedAt < SCROLL_SETTLE_TIMEOUT_MS) {
+            if (!isSettled && !finishedScroll) {
+                if (performance.now() - startedAt >= SCROLL_SETTLE_TIMEOUT_MS) {
+                    scroller.scrollTo({ left: getCurrentPageScrollLeft(), behavior: "instant" });
+                    finishedScroll = true;
+                }
                 window.requestAnimationFrame(report);
                 return;
             }
@@ -1094,7 +1107,8 @@
                 resourceHref: item.href,
                 page: state.currentPage,
                 pageCount: state.pageCount,
-                charOffset: getCharOffsetAtViewportStart() ?? -1
+                charOffset: getCharOffsetAtViewportStart() ?? -1,
+                setByApp: state.locationSetByApp
             });
         };
         report();
@@ -1336,8 +1350,20 @@
         setReaderChromeVisible(elements.readerShell.classList.contains("reader-shell--immersive"));
     }
 
+    // The user touching, clicking, scrolling or pressing a key in the reader: whatever it reports next is theirs.
+    const USER_INPUT_EVENTS = ["pointerdown", "touchstart", "wheel", "keydown"];
+
+    function installUserInputHandlers(target) {
+        for (const type of USER_INPUT_EVENTS) {
+            target.addEventListener(type, () => {
+                state.locationSetByApp = false;
+            }, { capture: true, passive: true });
+        }
+    }
+
     function installFrameInputHandlers(frameDocument) {
         installSelectionLookupHandler(frameDocument);
+        installUserInputHandlers(frameDocument);
 
         let pointerStart = null;
         frameDocument.addEventListener("click", (event) => {
@@ -1756,6 +1782,7 @@
         elements.settingsReset.addEventListener("click", () => setSettings(DEFAULT_SETTINGS));
         updateSettingsControls();
         document.addEventListener("keydown", handleNavigationKey);
+        installUserInputHandlers(document);
         window.addEventListener("resize", () => {
             window.clearTimeout(state.resizeTimer);
             state.resizeTimer = window.setTimeout(() => {
@@ -1774,6 +1801,7 @@
     }
 
     function setLocator(resourceHref, page = 0, charOffset = -1) {
+        state.locationSetByApp = true;
         if (!resourceHref) {
             updateUi();
             return;
