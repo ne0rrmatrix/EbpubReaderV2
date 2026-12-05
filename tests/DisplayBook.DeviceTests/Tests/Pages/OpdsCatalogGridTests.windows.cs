@@ -32,7 +32,7 @@ public sealed class OpdsCatalogGridTests : OpdsPageTest, IDisposable
 	[UIFact]
 	public async Task Folders_AreLaidOutInColumns()
 	{
-		await OpenCatalogAsync();
+		await OpenSectionAsync(await OpenCatalogAsync(), "By Authors");
 		OpdsCatalogPage page = await TestApp.WaitForPageAsync<OpdsCatalogPage>();
 
 		await AssertFirstRowIsFullAsync(page);

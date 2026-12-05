@@ -3,24 +3,26 @@ using System.Net;
 namespace DisplayBook.DeviceTests.Support;
 
 /// <summary>
-/// A small Calibre-like OPDS server on <see cref="FakeNetwork.Opds"/>: a navigation root, a
-/// two-page "newest" acquisition feed (one book offered only as MOBI), search, a standalone entry
-/// document, and EPUB downloads that are real test books.
+/// A small Calibre-like OPDS server on <see cref="FakeNetwork.Opds"/>: a start page of sections, a
+/// two-page "newest" acquisition feed (one book offered only as MOBI), an authors section of folders,
+/// a section that fails, search, a standalone entry document, and EPUB downloads that are real test
+/// books.
 /// </summary>
 static class FakeCalibre
 {
 	public const string Root = "http://calibre.test:8080/opds";
 	public const string Newest = "http://calibre.test:8080/opds/newest";
 	public const string NewestPage2 = "http://calibre.test:8080/opds/newest/2";
+	public const string Authors = "http://calibre.test:8080/opds/authors";
 	public const string Search = "http://calibre.test:8080/opds/search";
+	public const string BrokenFeed = "http://calibre.test:8080/opds/broken";
+	public const string EntryDocument = "http://calibre.test:8080/opds/entry/1";
 
 	/// <summary>Calibre's search link: an OpenSearch template with the terms in the path.</summary>
 	const string searchTemplate = "/opds/search/{searchTerms}?library_id=Calibre_Library";
 
 	/// <summary>The URL a search for <paramref name="terms"/> requests, as Calibre expects it.</summary>
 	public static string SearchFor(string terms) => $"{Search}/{Uri.EscapeDataString(terms)}?library_id=Calibre_Library";
-	public const string BrokenFeed = "http://calibre.test:8080/opds/broken";
-	public const string EntryDocument = "http://calibre.test:8080/opds/entry/1";
 
 	public static string Download(int bookId) => $"http://calibre.test:8080/get/epub/{bookId}/Calibre_Library";
 
@@ -42,6 +44,11 @@ static class FakeCalibre
 			    <link rel="subsection" href="/opds/newest" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
 			  </entry>
 			  <entry>
+			    <id>calibre:authors</id>
+			    <title>By Authors</title>
+			    <link rel="subsection" href="/opds/authors" type="application/atom+xml;profile=opds-catalog;kind=navigation"/>
+			  </entry>
+			  <entry>
 			    <id>calibre:broken</id>
 			    <title>Broken section</title>
 			    <link rel="subsection" href="/opds/broken" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
@@ -54,6 +61,23 @@ static class FakeCalibre
 			Book(3, "Only In Mobi", "Some Author", epub: false)));
 		server.OnUrl(NewestPage2, Acquisition("By Newest", next: null,
 			Book(4, "The Weird of the White Wolf", "Michael Moorcock", epub: true)));
+		server.OnUrl(Authors, $"""
+			<feed xmlns="http://www.w3.org/2005/Atom">
+			  <id>calibre:authors</id>
+			  <title>By Authors</title>
+			  <link rel="search" title="Search" href="{searchTemplate}" type="application/atom+xml"/>
+			  <entry>
+			    <id>calibre:author:moorcock</id>
+			    <title>Michael Moorcock</title>
+			    <link rel="subsection" href="/opds/newest/2" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+			  </entry>
+			  <entry>
+			    <id>calibre:author:herbert</id>
+			    <title>Frank Herbert</title>
+			    <link rel="subsection" href="/opds/newest" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+			  </entry>
+			</feed>
+			""");
 		server.On(
 			request => request.RequestUri!.AbsoluteUri.StartsWith($"{Search}/", StringComparison.Ordinal),
 			_ => FakeServer.Text(HttpStatusCode.OK, Acquisition("Search results", next: null,

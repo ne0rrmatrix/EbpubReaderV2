@@ -6,6 +6,9 @@ using DisplayBook.App.Views;
 
 namespace DisplayBook.App.ViewModels;
 
+/// <summary>A section of a catalog (Calibre's By Newest, By Title...), as the catalog page's dropdown offers it.</summary>
+public sealed record CatalogSection(string Title, string Url);
+
 /// <summary>
 /// View model for a server row (saved or discovered) on the servers page.
 /// </summary>

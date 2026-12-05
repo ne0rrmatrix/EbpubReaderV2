@@ -32,6 +32,8 @@ public sealed partial class OpdsCatalogViewModel(
 	readonly List<Crumb> crumbs = [];
 	string? serverId;
 	string? currentUrl;
+	string? nextPageUrl;
+	bool offeringSections;
 	CancellationTokenSource? loadCts;
 	bool disposed;
 
@@ -59,8 +61,28 @@ public sealed partial class OpdsCatalogViewModel(
 	[ObservableProperty]
 	public partial bool CanGoBack { get; set; }
 
+	/// <summary>
+	/// True when the server has more of the current feed on further pages. They're loaded as the list is scrolled
+	/// near its end (<see cref="LoadMoreCommand"/>) and added to it.
+	/// </summary>
 	[ObservableProperty]
-	public partial bool CanGoForward { get; set; }
+	public partial bool HasMorePages { get; set; }
+
+	[ObservableProperty]
+	public partial bool IsLoadingMore { get; set; }
+
+	/// <summary>
+	/// The sections of a catalog whose start page only lists them (Calibre's By Newest, By Title, By Authors...),
+	/// offered in a dropdown instead of a page of folders. Empty for a catalog that starts with books.
+	/// </summary>
+	public ObservableCollection<CatalogSection> Sections { get; } = [];
+
+	[ObservableProperty]
+	public partial bool HasSections { get; set; }
+
+	/// <summary>The section on show; choosing another opens it.</summary>
+	[ObservableProperty]
+	public partial CatalogSection? SelectedSection { get; set; }
 
 	[ObservableProperty]
 	public partial bool CanSearch { get; set; }
@@ -95,7 +117,8 @@ public sealed partial class OpdsCatalogViewModel(
 		Title = string.IsNullOrWhiteSpace(title) ? "Catalog" : title;
 		crumbs.Clear();
 		crumbs.Add(new Crumb(Title, feedUrl));
-		return LoadFeedAsync(feedUrl, pushCrum: false);
+		ClearSections();
+		return LoadFeedAsync(feedUrl, pushCrum: false, offerSections: true);
 	}
 
 	public void OnPageDisappearing() => loadCts?.Cancel();
@@ -271,12 +294,6 @@ public sealed partial class OpdsCatalogViewModel(
 	}
 
 	[RelayCommand]
-	async Task GoBackAsync()
-	{
-		await LoadPreviousCrumbAsync();
-	}
-
-	[RelayCommand]
 	async Task NavigateBackAsync()
 	{
 		if (crumbs.Count > 1)
@@ -298,16 +315,123 @@ public sealed partial class OpdsCatalogViewModel(
 		await LoadFeedAsync(crumbs[^2].Url, pushCrum: false, replaceCurrentCrumb: true);
 	}
 
+	/// <summary>
+	/// Adds the feed's next page to the list, when the server splits it into pages. Bound to the list's
+	/// remaining-items threshold, so it runs as the reader scrolls near the end; does nothing while a page is loading
+	/// or when there are no more.
+	/// </summary>
 	[RelayCommand]
-	async Task GoForwardAsync()
+	async Task LoadMoreAsync()
 	{
-		string? next = CurrentFeed?.Pagination?.NextUrl;
-		if (next is null)
+		string? next = nextPageUrl;
+		CancellationTokenSource? feedLoad = loadCts;
+		if (next is null || IsLoading || IsLoadingMore || feedLoad is null)
 		{
 			return;
 		}
 
-		await LoadFeedAsync(next, pushCrum: true);
+		string? feedUrl = currentUrl;
+		IsLoadingMore = true;
+		try
+		{
+			OpdsFeed? page = await LoadFeedCoreAsync(next, feedLoad.Token);
+			// Another feed may have been opened while this page loaded: its list isn't this one.
+			if (page is null || feedLoad.IsCancellationRequested || currentUrl != feedUrl)
+			{
+				return;
+			}
+
+			AddEntries(page);
+			SetNextPage(page);
+		}
+		catch (OperationCanceledException)
+		{
+			// Another feed was opened, or the page went away.
+		}
+		catch (Exception ex)
+		{
+			logger.LogWarning(ex, "Could not load the next page of OPDS feed {Url}", next);
+			StatusMessage = "Could not load more of this catalog: " + ex.Message;
+		}
+		finally
+		{
+			IsLoadingMore = false;
+		}
+	}
+
+	partial void OnSelectedSectionChanged(CatalogSection? value)
+	{
+		if (value is not null && !offeringSections)
+		{
+			// LoadFeedAsync reports its own failures, so there's nothing to observe here.
+			_ = OpenSectionAsync(value);
+		}
+	}
+
+	Task OpenSectionAsync(CatalogSection section)
+	{
+		// A section is the top of the trail: going back from it leaves the catalog.
+		crumbs.Clear();
+		crumbs.Add(new Crumb(section.Title, section.Url));
+		ClearEntries();
+		return LoadFeedAsync(section.Url, pushCrum: false);
+	}
+
+	// A start page that only lists other feeds (no books, every entry opens a feed) is a list of sections. Offers
+	// them in the dropdown and returns the first, to open in its place; null for any other feed.
+	CatalogSection? OfferSections(OpdsFeed feed)
+	{
+		if (feed.FeedType == FeedType.Acquisition || feed.Entries.Count == 0 || feed.Entries.Any(EntryHasBookContent))
+		{
+			return null;
+		}
+
+		List<CatalogSection> sections = [];
+		foreach (OpdsEntry entry in feed.Entries)
+		{
+			string? href = GetEntryHref(entry);
+			if (string.IsNullOrEmpty(href))
+			{
+				return null;
+			}
+
+			sections.Add(new CatalogSection(string.IsNullOrWhiteSpace(entry.Title) ? href : entry.Title, href));
+		}
+
+		offeringSections = true;
+		try
+		{
+			foreach (CatalogSection section in sections)
+			{
+				Sections.Add(section);
+			}
+
+			HasSections = true;
+			SelectedSection = sections[0];
+		}
+		finally
+		{
+			offeringSections = false;
+		}
+
+		crumbs.Clear();
+		crumbs.Add(new Crumb(sections[0].Title, sections[0].Url));
+		return sections[0];
+	}
+
+	void ClearSections()
+	{
+		offeringSections = true;
+		try
+		{
+			SelectedSection = null;
+			Sections.Clear();
+			HasSections = false;
+		}
+		finally
+		{
+			offeringSections = false;
+		}
 	}
 
 	[RelayCommand]
@@ -349,7 +473,7 @@ public sealed partial class OpdsCatalogViewModel(
 
 	OpdsFeed? CurrentFeed { get; set; }
 
-	async Task LoadFeedAsync(string url, bool pushCrum, bool replaceCurrentCrumb = false)
+	async Task LoadFeedAsync(string url, bool pushCrum, bool replaceCurrentCrumb = false, bool offerSections = false)
 	{
 		if (loadCts is not null)
 		{
@@ -369,6 +493,17 @@ public sealed partial class OpdsCatalogViewModel(
 				return;
 			}
 
+			// A start page of sections opens its first section in its place, in the same load.
+			if (offerSections && OfferSections(feed) is { } section)
+			{
+				url = section.Url;
+				feed = await LoadFeedCoreAsync(url, cts.Token);
+				if (cts.Token.IsCancellationRequested || feed is null)
+				{
+					return;
+				}
+			}
+
 			if (pushCrum)
 			{
 				crumbs.Add(new Crumb(feed.Title, url));
@@ -380,12 +515,13 @@ public sealed partial class OpdsCatalogViewModel(
 
 			currentUrl = url;
 			CurrentFeed = feed;
-			PopulateEntries(feed);
+			ClearEntries();
+			AddEntries(feed);
+			SetNextPage(feed);
 
 			Title = string.IsNullOrWhiteSpace(feed.Title) ? Title : feed.Title;
 			Subtitle = feed.Subtitle;
 			CanGoBack = crumbs.Count > 1;
-			CanGoForward = feed.Pagination?.HasNext == true;
 			CanSearch = feed.GetSearchLink() is not null;
 			OnPropertyChanged(nameof(Crumbs));
 			OnPropertyChanged(nameof(CrumbsText));
@@ -422,9 +558,18 @@ public sealed partial class OpdsCatalogViewModel(
 		return feed;
 	}
 
-	void PopulateEntries(OpdsFeed feed)
+	void ClearEntries()
 	{
 		Entries.Clear();
+		SelectedCount = 0;
+		HasBooks = false;
+		nextPageUrl = null;
+		HasMorePages = false;
+	}
+
+	// Adds a feed's entries (its first page, or a later one) to the list.
+	void AddEntries(OpdsFeed feed)
+	{
 		bool isBookFeed = feed.FeedType == FeedType.Acquisition;
 		foreach (OpdsEntry entry in feed.Entries)
 		{
@@ -437,8 +582,12 @@ public sealed partial class OpdsCatalogViewModel(
 		{
 			IsSelectionMode = false;
 		}
+	}
 
-		SelectedCount = 0;
+	void SetNextPage(OpdsFeed page)
+	{
+		nextPageUrl = page.Pagination?.HasNext == true ? page.Pagination.NextUrl : null;
+		HasMorePages = nextPageUrl is not null;
 	}
 
 	partial void OnIsSelectionModeChanged(bool value)
