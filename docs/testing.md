@@ -93,8 +93,8 @@ npx playwright test
 ```
 
 - **How the reader is hosted.** `tests/support/reader.js` loads the real `index.html` and `EpubText.js` from the repository. It answers every request to `https://displaybook.invalid` itself, the host name the app uses on Windows: the reader files, a generated four-chapter combined document (the shape `CombinedDocumentBuilder` produces), and its cover image.
-- **How bridge messages are captured.** The reader sends messages to the app by navigating to its bridge URL, which it takes from the `bridge` query parameter. The tests point it at `https://displaybook.invalid/bridge`, so each message becomes a request that the route records (in `reader.messages`) and then aborts, as `EpubReaderView` cancels it.
-- **Same-task messages coalesce.** Two messages sent in the same task merge, because the second navigation replaces the first, in the app as here. Assert on the page's state, or on messages that are sent on their own.
+- **How bridge messages are captured.** The reader posts messages to the app through the WebView's message channel. `Reader.open` gives the page the one WebView2 has, `window.chrome.webview.postMessage`, and records each message in `reader.messages`.
+- **The navigation fallback.** `Reader.open({ channel: false })` leaves the channel out, so the reader navigates to its bridge URL instead, which it takes from the `bridge` query parameter. The tests point it at `https://displaybook.invalid/bridge`, so each message becomes a request that the route records and then aborts, as `EpubReaderView` cancels it. Two messages sent in the same task merge there, because the second navigation replaces the first, in the app as here.
 - **Assertions Sonar recognizes.** SonarQube Cloud recognizes `expect(…)` as an assertion but not `expect.poll(…)`. A test that only waits needs a plain `expect` on something the wait didn't already prove.
 
 ## Coverage

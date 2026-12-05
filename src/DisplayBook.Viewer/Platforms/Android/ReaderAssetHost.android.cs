@@ -7,10 +7,16 @@ public sealed partial class ReaderAssetHost
 {
 	const string assetHost = "https://appassets.androidplatform.net/content/";
 
+	// The object EpubText.js posts its messages to, as window.displayBookBridge, and the only
+	// origin it's given to: the one the reader is served from.
+	const string bridgeObjectName = "displayBookBridge";
+	const string bridgeOrigin = "https://appassets.androidplatform.net";
+
 	private static partial Task ConfigurePlatformWebViewAsync(
 		Microsoft.Maui.Controls.WebView webView,
 		EpubArchive publicationSource,
 		Func<string, Task>? navigationHandler,
+		Func<string, Task>? bridgeMessageHandler,
 		Action<string>? dictionaryLookupRequested,
 		CancellationToken cancellationToken)
 	{
@@ -20,6 +26,8 @@ public sealed partial class ReaderAssetHost
 		}
 
 		nativeWebView.LookupRequestedHandler = dictionaryLookupRequested;
+		nativeWebView.BridgeMessageHandler = bridgeMessageHandler;
+		AddBridgeMessageListener(nativeWebView);
 
 		WebViewAssetLoader.Builder assetLoaderBuilder = new();
 		assetLoaderBuilder.AddPathHandler("/content/", new InMemoryPathHandler(publicationSource));
@@ -29,6 +37,24 @@ public sealed partial class ReaderAssetHost
 		nativeWebView.SetWebViewClient(new ReaderAssetWebViewClient(assetLoader, navigationHandler));
 		cancellationToken.ThrowIfCancellationRequested();
 		return Task.CompletedTask;
+	}
+
+	/// <summary>
+	/// Gives the reader its message channel. A web message listener only reaches pages loaded
+	/// after it's added, so this runs before the reader shell's first load (EpubReaderView
+	/// initializes the host before loading the shell). Where the WebView is too old to have
+	/// listeners, EpubText.js falls back to bridge navigations, which
+	/// <see cref="ReaderAssetWebViewClient"/> still handles.
+	/// </summary>
+	static void AddBridgeMessageListener(DisplayBook.Viewer.Handlers.ReaderSelectionWebView nativeWebView)
+	{
+		if (nativeWebView.HasBridgeMessageListener || !WebViewFeature.IsFeatureSupported(WebViewFeature.WebMessageListener))
+		{
+			return;
+		}
+
+		WebViewCompat.AddWebMessageListener(nativeWebView, bridgeObjectName, [bridgeOrigin], new BridgeMessageListener());
+		nativeWebView.HasBridgeMessageListener = true;
 	}
 
 	private static partial Uri CreateViewerUri(string opfRelativePath)
@@ -63,6 +89,31 @@ public sealed partial class ReaderAssetHost
 				? type
 				: "application/octet-stream";
 			return new WebResourceResponse(mimeType, null, new MemoryStream(data));
+		}
+	}
+
+	/// <summary>
+	/// Receives what EpubText.js posts to <c>window.displayBookBridge</c>. The WebView calls it on
+	/// the UI thread, once for each message and in the order they were posted. It reads the
+	/// handler from the WebView it's given rather than keeping one, so the listener holds no
+	/// reference back to the WebView.
+	/// </summary>
+	sealed class BridgeMessageListener : Java.Lang.Object, WebViewCompat.IWebMessageListener
+	{
+		[System.Diagnostics.CodeAnalysis.SuppressMessage("Critical Code Smell", "S927:Parameter names should match base declaration", Justification = "The interface's 'p0'...'p4' are names the Java binding generator made up; these say what they are.")]
+		public void OnPostMessage(
+			Android.Webkit.WebView view,
+			WebMessageCompat message,
+			Android.Net.Uri sourceOrigin,
+			bool isMainFrame,
+			JavaScriptReplyProxy replyProxy)
+		{
+			// EpubReaderView's handler reports its own failures, so there's nothing to observe here.
+			if (view is DisplayBook.Viewer.Handlers.ReaderSelectionWebView { BridgeMessageHandler: { } messageHandler } &&
+				message.Data is { } data)
+			{
+				_ = messageHandler(data);
+			}
 		}
 	}
 

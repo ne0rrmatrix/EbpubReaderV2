@@ -10,9 +10,11 @@ import { coverageOptions, repoRoot } from "./coverage-options.js";
 export const origin = "https://displaybook.invalid";
 const viewerFolder = path.join(repoRoot, "src", "DisplayBook.Viewer", "Resources", "Raw", "DisplayBookViewer");
 
-// EpubText.js reports to native by navigating to its bridge URL (taken from the "bridge" query
-// parameter). Pointing it at this origin turns every message into an interceptable request; the
-// route records it and aborts the navigation, exactly as EpubReaderView cancels it.
+// EpubText.js posts its messages to native through the WebView's message channel. Reader.open
+// gives the page the one WebView2 has (window.chrome.webview.postMessage) unless it's told not to.
+// Without a channel, EpubText.js falls back to navigating to its bridge URL (taken from the "bridge"
+// query parameter). Pointing that at this origin turns every message into an interceptable request;
+// the route records it and aborts the navigation, exactly as EpubReaderView cancels it.
 const bridgeUrl = `${origin}/bridge`;
 export const shellUrl = `${origin}/DisplayBookViewer/index.html?bridge=${encodeURIComponent(bridgeUrl)}`;
 
@@ -80,7 +82,8 @@ export function payload(overrides = {}) {
 
 /**
  * A reader shell in a fresh page: routes the origin, loads index.html, and waits for shellReady.
- * `messages` collects every bridge message in order.
+ * `messages` collects every bridge message in order, from the message channel or, with
+ * `channel: false`, from bridge navigations.
  */
 export class Reader {
     /** @param {import("@playwright/test").Page} page */
@@ -91,7 +94,16 @@ export class Reader {
         this.combined = combinedDocument();
     }
 
-    async open({ storedSettings } = {}) {
+    async open({ storedSettings, channel = true } = {}) {
+        if (channel) {
+            await this.page.exposeFunction("displayBookTestPostMessage", (message) => {
+                this.messages.push(JSON.parse(message));
+            });
+            await this.page.addInitScript(() => {
+                window.chrome ??= {};
+                window.chrome.webview = { postMessage: (message) => window.displayBookTestPostMessage(message) };
+            });
+        }
         if (storedSettings !== undefined) {
             await this.page.addInitScript((value) => {
                 window.localStorage.setItem("displaybook.reader.settings.v1", value);
@@ -122,9 +134,9 @@ export class Reader {
             await route.fulfill({ status: 404, body: "" });
         });
 
-        // Only until the navigation commits: the shell sends its first bridge messages while it is
-        // still loading, and those (aborted) navigations keep Playwright from seeing its load event.
-        // shellReady is the real signal that it has booted.
+        // Only until the navigation commits: without a channel, the shell sends its first bridge
+        // messages while it is still loading, and those (aborted) navigations keep Playwright from
+        // seeing its load event. shellReady is the real signal that it has booted.
         await this.page.goto(shellUrl, { waitUntil: "commit" });
         await this.waitForMessage("shellReady");
         return this;

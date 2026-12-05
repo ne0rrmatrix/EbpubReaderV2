@@ -91,6 +91,59 @@ test.describe("opening a publication", () => {
     });
 });
 
+test.describe("messages to the app", () => {
+    test("messages sent back to back all arrive, in order", async ({ reader }) => {
+        await reader.open();
+        await reader.load();
+        const before = reader.messages.length;
+
+        await reader.page.evaluate(() => {
+            for (const theme of ["night", "sepia", "paper"]) {
+                window.DisplayBookReader.setSettings({ theme });
+            }
+        });
+
+        // Messages arrive in order, so once the last has come the others have too.
+        await reader.waitForMessage("themeChanged", (message) => message.theme === "paper");
+        expect(reader.messages.slice(before)
+            .filter((message) => message.type === "themeChanged")
+            .map((message) => message.payload.theme)).toEqual(["night", "sepia", "paper"]);
+    });
+
+    // Sent as navigations, a message that started while the book's frame was loading could stop
+    // that load, and readerReady never came.
+    test("messages sent while a book loads don't stop it loading", async ({ reader }) => {
+        await reader.open();
+
+        const sent = await reader.page.evaluate(async (value) => {
+            const back = document.getElementById("reader-back");
+            window.DisplayBookReader.loadPublication(value);
+            let count = 0;
+            const start = performance.now();
+            while (performance.now() - start < 50) {
+                back.click();
+                count++;
+                await new Promise((resolve) => setTimeout(resolve, 1));
+            }
+            return count;
+        }, payload());
+
+        await reader.waitForMessage("readerReady");
+        await expect(reader.page.locator("#book-title")).toHaveText("The Test Book");
+        await expect.poll(() => reader.messages.filter((message) => message.type === "requestExit").length).toBe(sent);
+    });
+
+    test("without a message channel, messages are sent as bridge navigations", async ({ reader }) => {
+        await reader.open({ channel: false });
+        await reader.load();
+
+        await reader.page.locator("#reader-back").evaluate((button) => button.click());
+
+        await reader.waitForMessage("requestExit");
+        expect(reader.messages.map((message) => message.type)).toContain("shellReady");
+    });
+});
+
 test.describe("turning pages", () => {
     test.beforeEach(async ({ reader }) => {
         await reader.open();

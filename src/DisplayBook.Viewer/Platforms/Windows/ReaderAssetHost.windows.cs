@@ -36,6 +36,10 @@ public sealed partial class ReaderAssetHost
 	// opened in the session.
 	static readonly ConditionalWeakTable<Microsoft.UI.Xaml.Controls.WebView2, DictionaryLookupBox> dictionaryLookupHandlers = [];
 
+	// The same again for the reader's messages: WebMessageReceived is subscribed once per WebView2
+	// (during warm-up), and this box points it at the current EpubReaderView's handler.
+	static readonly ConditionalWeakTable<Microsoft.UI.Xaml.Controls.WebView2, BridgeMessageBox> bridgeMessageHandlers = [];
+
 	// Spinning up the WebView2 runtime's browser process is the single slowest part of getting a
 	// CoreWebView2 ready -- and it's shared across every CoreWebView2 in the process, so it only
 	// needs to happen once. Kicking it off here (see WarmUpEnvironmentAsync, called from the
@@ -51,6 +55,7 @@ public sealed partial class ReaderAssetHost
 		Microsoft.Maui.Controls.WebView webView,
 		EpubArchive publicationSource,
 		Func<string, Task>? navigationHandler,
+		Func<string, Task>? bridgeMessageHandler,
 		Action<string>? dictionaryLookupRequested,
 		CancellationToken cancellationToken)
 	{
@@ -61,6 +66,7 @@ public sealed partial class ReaderAssetHost
 
 		publicationSources.GetValue(nativeWebView, static _ => new PublicationSourceBox()).Current = publicationSource;
 		dictionaryLookupHandlers.GetValue(nativeWebView, static _ => new DictionaryLookupBox()).Current = dictionaryLookupRequested;
+		bridgeMessageHandlers.GetValue(nativeWebView, static _ => new BridgeMessageBox()).Current = bridgeMessageHandler;
 
 		// Usually already complete by the time a book is opened: ReaderWebViewHandler kicks
 		// this off as soon as the native WebView2 is created (see WarmUpAsync), well before
@@ -109,6 +115,20 @@ public sealed partial class ReaderAssetHost
 
 		DictionaryLookupBox lookupBox = dictionaryLookupHandlers.GetValue(nativeWebView, static _ => new DictionaryLookupBox());
 		AddDictionaryLookupMenuItem(nativeWebView, lookupBox);
+
+		// EpubText.js posts its messages with window.chrome.webview.postMessage. WebView2 raises
+		// this on the UI thread, once for each message and in the order they were posted.
+		BridgeMessageBox messageBox = bridgeMessageHandlers.GetValue(nativeWebView, static _ => new BridgeMessageBox());
+		coreWebView.WebMessageReceived += async (_, args) =>
+		{
+			if (messageBox.Current is not { } bridgeMessageHandler ||
+				!args.Source.StartsWith($"https://{hostName}/", StringComparison.OrdinalIgnoreCase))
+			{
+				return;
+			}
+
+			await bridgeMessageHandler(args.TryGetWebMessageAsString());
+		};
 	}
 
 	static CoreWebView2WebResourceResponse CreateResponse(CoreWebView2 coreWebView, PublicationSourceBox sourceBox, string requestUri)
@@ -201,5 +221,10 @@ public sealed partial class ReaderAssetHost
 	sealed class DictionaryLookupBox
 	{
 		public Action<string>? Current;
+	}
+
+	sealed class BridgeMessageBox
+	{
+		public Func<string, Task>? Current;
 	}
 }

@@ -9,12 +9,23 @@ namespace DisplayBook.Viewer.Handlers;
 
 public sealed partial class ReaderWebViewHandler : IDisposable
 {
+	// The name EpubText.js posts its messages to, as window.webkit.messageHandlers.displayBook.
+	const string bridgeMessageHandlerName = "displayBook";
+
 	ReaderContentSchemeHandler? contentSchemeHandler;
+	ReaderBridgeMessageHandler? bridgeMessageHandler;
+	WKUserContentController? userContentController;
 
 	public void Dispose()
 	{
 		contentSchemeHandler?.Dispose();
 		contentSchemeHandler = null;
+
+		// The content controller keeps a strong reference to its message handlers.
+		userContentController?.RemoveScriptMessageHandler(bridgeMessageHandlerName);
+		userContentController = null;
+		bridgeMessageHandler?.Dispose();
+		bridgeMessageHandler = null;
 	}
 
 	partial void ConfigurePlatformView(bool isReaderContentHost)
@@ -35,6 +46,12 @@ public sealed partial class ReaderWebViewHandler : IDisposable
 		contentSchemeHandler = new ReaderContentSchemeHandler();
 		configuration.SetUrlSchemeHandler(contentSchemeHandler, ReaderAssetHost.AppleContentScheme);
 
+		// Registered here, with the configuration, so the reader shell has its message channel
+		// from the moment it loads.
+		bridgeMessageHandler = new ReaderBridgeMessageHandler();
+		userContentController = configuration.UserContentController;
+		userContentController.AddScriptMessageHandler(bridgeMessageHandler, bridgeMessageHandlerName);
+
 		return new MauiWKWebView(CGRect.Empty, this, configuration);
 	}
 
@@ -48,6 +65,35 @@ public sealed partial class ReaderWebViewHandler : IDisposable
 		ReaderContentSchemeHandler handler = contentSchemeHandler
 			?? throw new InvalidOperationException("The Apple reader WebView has no content scheme handler yet.");
 		handler.PublicationSource = publicationSource;
+	}
+
+	/// <summary>
+	/// Points the WebView's script message handler at the reader that should get its messages.
+	/// Called from <c>ConfigurePlatformWebViewAsync</c> alongside <see cref="SetPublicationSource"/>.
+	/// </summary>
+	internal void SetBridgeMessageHandler(Func<string, Task>? messageHandler)
+	{
+		ReaderBridgeMessageHandler handler = bridgeMessageHandler
+			?? throw new InvalidOperationException("The Apple reader WebView has no script message handler yet.");
+		handler.MessageHandler = messageHandler;
+	}
+
+	/// <summary>
+	/// Receives what EpubText.js posts to <c>window.webkit.messageHandlers.displayBook</c>. WebKit
+	/// calls it on the main thread, once for each message and in the order they were posted.
+	/// </summary>
+	sealed class ReaderBridgeMessageHandler : NSObject, IWKScriptMessageHandler
+	{
+		public Func<string, Task>? MessageHandler { get; set; }
+
+		public void DidReceiveScriptMessage(WKUserContentController userContentController, WKScriptMessage message)
+		{
+			// EpubReaderView's handler reports its own failures, so there's nothing to observe here.
+			if (MessageHandler is { } messageHandler && message.Body is NSString body)
+			{
+				_ = messageHandler(body.ToString());
+			}
+		}
 	}
 
 	sealed class ReaderContentSchemeHandler : NSObject, IWKUrlSchemeHandler

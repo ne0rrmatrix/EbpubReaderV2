@@ -8,6 +8,7 @@ public sealed partial class ReaderAssetHost
 		Microsoft.Maui.Controls.WebView webView,
 		EpubArchive publicationSource,
 		Func<string, Task>? navigationHandler,
+		Func<string, Task>? bridgeMessageHandler,
 		Action<string>? dictionaryLookupRequested,
 		CancellationToken cancellationToken)
 	{
@@ -17,6 +18,7 @@ public sealed partial class ReaderAssetHost
 		}
 
 		handler.SetPublicationSource(publicationSource);
+		handler.SetBridgeMessageHandler(bridgeMessageHandler);
 		cancellationToken.ThrowIfCancellationRequested();
 		return Task.CompletedTask;
 	}

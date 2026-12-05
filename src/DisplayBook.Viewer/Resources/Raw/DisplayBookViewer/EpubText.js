@@ -3,7 +3,14 @@
 
     // The native side calls into these (see EpubReaderView's EvaluateJavaScriptAsync calls), so
     // the property is genuinely added to window rather than being a stray global.
-    /** @type {Window & { DisplayBookReader?: Record<string, Function> }} */
+    // The native message channels (see findNativeChannel) are added to window by the platform.
+    /** @typedef {{ postMessage(message: string): void }} NativeChannel */
+    /** @type {Window & {
+     *     DisplayBookReader?: Record<string, Function>,
+     *     chrome?: { webview?: NativeChannel },
+     *     webkit?: { messageHandlers?: { displayBook?: NativeChannel } },
+     *     displayBookBridge?: NativeChannel
+     * }} */
     const readerWindow = window;
 
     const query = new URLSearchParams(window.location.search);
@@ -383,8 +390,30 @@
         scroller.scrollLeft = 0;
     }
 
+    // Each platform's WebView has its own channel for messages to native, set up before the
+    // shell loads: WebView2's postMessage on Windows (ReaderAssetHost.windows.cs), the
+    // displayBookBridge web message listener on Android (ReaderAssetHost.android.cs), and the
+    // displayBook script message handler on iOS/Mac Catalyst (ReaderWebViewHandler.apple.cs).
+    // Each one delivers every message, in order.
+    function findNativeChannel() {
+        return readerWindow.chrome?.webview
+            ?? readerWindow.webkit?.messageHandlers?.displayBook
+            ?? readerWindow.displayBookBridge
+            ?? null;
+    }
+
     function notifyNative(type, payload = {}) {
         const message = JSON.stringify({ type, payload });
+        const channel = findNativeChannel();
+        if (channel) {
+            channel.postMessage(message);
+            return;
+        }
+
+        // Only without a channel (an Android WebView too old for web message listeners). A
+        // navigation started while another is pending replaces it, so messages sent close
+        // together can be lost, and one that starts while the book's frame is loading can stop
+        // that load. That is why the channels above come first.
         window.location.href = `${BRIDGE_URL}?message=${encodeURIComponent(message)}`;
     }
 

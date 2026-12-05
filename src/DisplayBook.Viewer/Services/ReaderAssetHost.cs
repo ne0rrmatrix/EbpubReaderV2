@@ -48,11 +48,12 @@ public sealed partial class ReaderAssetHost : IReaderAssetHost
 		WebView webView,
 		EpubArchive publicationSource,
 		Func<string, Task>? navigationHandler = null,
+		Func<string, Task>? bridgeMessageHandler = null,
 		Action<string>? dictionaryLookupRequested = null,
 		CancellationToken cancellationToken = default)
 	{
 		await EnsureShellAssetsLoadedAsync(cancellationToken);
-		await ConfigurePlatformWebViewAsync(webView, publicationSource, navigationHandler, dictionaryLookupRequested, cancellationToken);
+		await ConfigurePlatformWebViewAsync(webView, publicationSource, navigationHandler, bridgeMessageHandler, dictionaryLookupRequested, cancellationToken);
 	}
 
 	/// <summary>
@@ -150,6 +151,7 @@ public sealed partial class ReaderAssetHost : IReaderAssetHost
 		WebView webView,
 		EpubArchive publicationSource,
 		Func<string, Task>? navigationHandler,
+		Func<string, Task>? bridgeMessageHandler,
 		Action<string>? dictionaryLookupRequested,
 		CancellationToken cancellationToken);
 	private static partial Uri CreateViewerUri(string opfRelativePath);

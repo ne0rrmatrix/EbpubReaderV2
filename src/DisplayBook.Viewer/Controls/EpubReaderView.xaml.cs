@@ -203,7 +203,7 @@ public partial class EpubReaderView : ContentView
 		// The last attempt's timeout isn't caught, so the loop ends in a break or a throw.
 		for (int attempt = 1; attempt <= shellReadyAttempts; attempt++)
 		{
-			await assetHost.InitializeAsync(ReaderWebView, publicationSource, HandleNativeNavigationAsync, HandleDictionaryLookupRequested, cancellationToken);
+			await assetHost.InitializeAsync(ReaderWebView, publicationSource, HandleNativeNavigationAsync, HandleChannelMessageAsync, HandleDictionaryLookupRequested, cancellationToken);
 			isReadyForLocationChanges = false;
 			readerReadyReceived = false;
 			pendingStartLocator = null;
@@ -512,6 +512,22 @@ public partial class EpubReaderView : ContentView
 	}
 
 	/// <summary>
+	/// Called by the platform's message channel (WebView2's <c>postMessage</c>, Android's web
+	/// message listener, WebKit's script message handler) on the UI thread, once for each message.
+	/// </summary>
+	async Task HandleChannelMessageAsync(string rawMessage)
+	{
+		try
+		{
+			await HandleBridgeMessageAsync(rawMessage);
+		}
+		catch (Exception exception)
+		{
+			RaiseReaderError(exception.Message);
+		}
+	}
+
+	/// <summary>
 	/// Adapts the async lookup to the void-returning native selection callbacks -- Android's
 	/// ActionMode item click and the WinUI context-menu item's CustomItemSelected -- which are the
 	/// only two callers. Neither has anywhere to return a Task to, so this is the one place the
@@ -547,7 +563,16 @@ public partial class EpubReaderView : ContentView
 		}
 
 		cancelNavigation?.Invoke();
-		string? rawMessage = GetQueryParameter(uri, "message");
+		await HandleBridgeMessageAsync(GetQueryParameter(uri, "message"));
+	}
+
+	/// <summary>
+	/// Handles one message from the reader's JS, as the JSON <c>notifyNative</c> sent. It comes
+	/// either through the platform's message channel (see <see cref="IReaderAssetHost.InitializeAsync"/>)
+	/// or, where there isn't one, as a <c>displaybook://bridge</c> navigation's query.
+	/// </summary>
+	async Task HandleBridgeMessageAsync(string? rawMessage)
+	{
 		if (string.IsNullOrWhiteSpace(rawMessage))
 		{
 			RaiseReaderError("The reader bridge sent an empty message.");
