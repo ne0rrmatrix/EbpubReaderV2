@@ -18,6 +18,7 @@ public sealed partial class BonjourDiscoveryServiceTests : IDisposable
 	readonly List<DiscoveredServerEventArgs> discovered = [];
 	readonly List<ServerRemovedEventArgs> removed = [];
 	readonly List<DiscoveryErrorEventArgs> errors = [];
+	readonly List<bool> scansOnMainThread = [];
 	int scanCount;
 	bool disposed;
 	readonly BonjourDiscoveryService discovery;
@@ -42,6 +43,7 @@ public sealed partial class BonjourDiscoveryServiceTests : IDisposable
 
 	Task<IReadOnlyList<IZeroconfHost>> ResolveAsync(CancellationToken cancellationToken)
 	{
+		Record(scansOnMainThread, MainThread.IsMainThread);
 		int index = Interlocked.Increment(ref scanCount) - 1;
 		Func<IReadOnlyList<IZeroconfHost>> scan;
 		lock (scans)
@@ -122,6 +124,20 @@ public sealed partial class BonjourDiscoveryServiceTests : IDisposable
 			["http://10.0.0.4:9090/opds", "http://10.0.0.5:8081/opds"],
 			Snapshot(discovered).Select(e => e.Server.Url).Order());
 		Assert.Contains(Snapshot(discovered), e => e.Server.Name == "Books in calibre._calibre._tcp.local.");
+	}
+
+	// On iOS and Mac Catalyst, Zeroconf's browser reports only through the run loop of the thread that starts it, which
+	// only the main thread runs: every scan has to start there, not just the first (which runs where discovery was
+	// started). Elsewhere no scan is moved onto the main thread.
+	[Fact]
+	public async Task LaterScans_StartOnTheMainThreadOnAppleDevicesOnly()
+	{
+		Scans([Host("host-1", "Desk", ["192.168.1.20"], Calibre())]);
+
+		await StartAndWaitForScansAsync(3);
+
+		bool apple = OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst();
+		Assert.All(Snapshot(scansOnMainThread).Skip(1).Take(2), onMainThread => Assert.Equal(apple, onMainThread));
 	}
 
 	[Fact]
