@@ -89,6 +89,20 @@ public sealed partial class PositionSyncService(HttpClient httpClient, IFirebase
 		await PushPendingAsync(CancellationToken.None);
 	}
 
+	public void CancelPendingPush()
+	{
+		CancellationTokenSource? pendingCts;
+		lock (pendingLock)
+		{
+			pending = null;
+			pendingCts = debounceCts;
+			debounceCts = null;
+		}
+
+		// Not disposed, for the reason SchedulePush gives.
+		pendingCts?.Cancel();
+	}
+
 	async Task PushPendingAsync(CancellationToken cancellationToken)
 	{
 		PendingPush? pending1;

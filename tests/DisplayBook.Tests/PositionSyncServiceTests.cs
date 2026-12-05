@@ -173,6 +173,28 @@ public class PositionSyncServiceTests
 		Assert.DoesNotContain("Text/ch1.xhtml", request.Body);
 	}
 
+	// A position the user moved to, still waiting to go, is dropped when one they didn't (another device's, accepted)
+	// supersedes it: sent afterwards it would overwrite that one.
+	[Fact]
+	public async Task CancelPendingPush_DropsTheWaitingPositionUnsent()
+	{
+		RecordingHandler handler = new();
+		using PositionSyncService service = CreateService(handler, new FakeAuthService());
+
+		Task scheduled = service.SchedulePush(contentHash, "Text/ch1.xhtml", 10, 1, 20, updatedAt);
+		service.CancelPendingPush();
+		await scheduled;
+		await service.FlushPendingPushAsync();
+
+		Assert.Empty(handler.Requests);
+
+		// Nothing stays cancelled: the next position is pushed as usual.
+		Task next = service.SchedulePush(contentHash, "Text/ch2.xhtml", 20, 2, 20, updatedAt.AddMinutes(1));
+		await service.FlushPendingPushAsync();
+		await next;
+		Assert.Contains("Text/ch2.xhtml", Assert.Single(handler.Requests).Body);
+	}
+
 	[Fact]
 	public async Task FlushPendingPush_NothingScheduled_SendsNothing()
 	{

@@ -379,8 +379,16 @@ public partial class ReaderViewModel(
 		// reading position: stamping a relayout as "now" would both mask a newer position synced
 		// from another device (see CheckForNewerRemotePositionAsync) and push this device's stale
 		// position over it.
-		if (IsSamePosition(previousLocator, locator) || isSetByApp)
+		if (IsSamePosition(previousLocator, locator))
 		{
+			return;
+		}
+
+		// A move the app made supersedes any of the user's still waiting to be pushed: sent after it, that older
+		// position would overwrite another device's that was just accepted, stamped as the newer.
+		if (isSetByApp)
+		{
+			syncService.CancelPendingPush();
 			return;
 		}
 
