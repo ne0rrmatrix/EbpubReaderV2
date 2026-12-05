@@ -174,6 +174,16 @@ public sealed partial class BonjourDiscoveryService(ILogger<BonjourDiscoveryServ
 		}
 	}
 
+	// On iOS and Mac Catalyst, Zeroconf browses with Apple's NSNetServiceBrowser, which reports what it finds through
+	// the run loop of the thread that starts it, and only the main thread runs one. Every scan after the first starts
+	// on a thread-pool thread (the loop's awaits don't come back to the main thread), so those scans found the service
+	// but never resolved it, and after a few of them the servers already found were dropped. Each scan starts on the
+	// main thread instead; Zeroconf's wait for answers still doesn't hold it.
+	Task<IReadOnlyList<IZeroconfHost>> StartScanAsync(CancellationToken cancellationToken) =>
+		OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst()
+			? MainThread.InvokeOnMainThreadAsync(() => resolve(cancellationToken))
+			: resolve(cancellationToken);
+
 	async Task ScanOnceAsync(CancellationToken cancellationToken)
 	{
 #if ANDROID
@@ -181,7 +191,7 @@ public sealed partial class BonjourDiscoveryService(ILogger<BonjourDiscoveryServ
 #endif
 		try
 		{
-			IReadOnlyList<IZeroconfHost> hosts = await resolve(cancellationToken).ConfigureAwait(false);
+			IReadOnlyList<IZeroconfHost> hosts = await StartScanAsync(cancellationToken).ConfigureAwait(false);
 
 			HashSet<string> seenKeys = [];
 			foreach (IZeroconfHost? host in hosts)

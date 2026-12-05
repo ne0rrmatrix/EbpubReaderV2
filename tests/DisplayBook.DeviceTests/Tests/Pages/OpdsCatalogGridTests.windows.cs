@@ -64,6 +64,22 @@ public sealed class OpdsCatalogGridTests : OpdsPageTest, IDisposable
 		await Wait.UntilAsync(() => LoadedCovers(entries) >= 3, "the covers to load");
 
 		await AssertFirstRowIsFullAsync(page);
+
+		// And in a narrower window, a few columns fewer, where a card a pixel or two too wide for its share loses one.
+		Microsoft.Maui.Controls.Window window = page.Window!;
+		double width = window.Width;
+		GridItemsLayout grid = (GridItemsLayout)entries.ItemsLayout;
+		int wideSpan = grid.Span;
+		try
+		{
+			window.Width = 700;
+			await Wait.UntilAsync(() => grid.Span < wideSpan, "the narrower window to take fewer columns");
+			await AssertFirstRowIsFullAsync(page);
+		}
+		finally
+		{
+			window.Width = width;
+		}
 	}
 
 	public void Dispose()
@@ -124,7 +140,7 @@ public sealed class OpdsCatalogGridTests : OpdsPageTest, IDisposable
 		{
 			inFirstRow = CardsInFirstRow(entries);
 			return inFirstRow >= expected;
-		}, () => $"{expected} cards side by side (span {span}); the first row has {inFirstRow}", TimeSpan.FromSeconds(10));
+		}, () => $"{expected} cards side by side (span {span}); the first row has {inFirstRow}. {DescribeLayout(page, entries)}", TimeSpan.FromSeconds(10));
 
 		Assert.Equal(expected, inFirstRow);
 	}
@@ -149,6 +165,29 @@ public sealed class OpdsCatalogGridTests : OpdsPageTest, IDisposable
 
 		double top = origins.Min(origin => origin.Y);
 		return origins.Count(origin => Math.Abs(origin.Y - top) < 1);
+	}
+
+	// The widths involved, for a failure: where the space went when fewer cards fit than the span asks for.
+	static string DescribeLayout(OpdsCatalogPage page, CollectionView entries)
+	{
+		if (entries.Handler?.PlatformView is not FrameworkElement itemsView)
+		{
+			return "no platform view";
+		}
+
+		double cardWidth = ((CatalogCardSize)page.Resources["CardSize"]).Width;
+		FrameworkElement? repeater = Descendants(itemsView).OfType<Microsoft.UI.Xaml.Controls.ItemsRepeater>().FirstOrDefault();
+		string layout = (itemsView as Microsoft.UI.Xaml.Controls.ItemsView)?.Layout is Microsoft.UI.Xaml.Controls.UniformGridLayout grid
+			? $"layout min item {grid.MinItemWidth}, column spacing {grid.MinColumnSpacing}, stretch {grid.ItemsStretch}, max {grid.MaximumRowsOrColumns}"
+			: "no uniform grid";
+		IEnumerable<string> cells = Descendants(itemsView)
+			.OfType<WinItemContainer>()
+			.Where(container => container.ActualWidth > 0)
+			.Select(container => (Container: container, Origin: container.TransformToVisual(itemsView).TransformPoint(new WinPoint(0, 0))))
+			.Where(cell => cell.Origin.X >= 0 && cell.Origin.Y >= 0)
+			.Take(6)
+			.Select(cell => $"({cell.Origin.X:0.#},{cell.Origin.Y:0.#}) {cell.Container.ActualWidth:0.#} wide, wants {cell.Container.DesiredSize.Width:0.#}, margin {cell.Container.Margin.Left}/{cell.Container.Margin.Right}, padding {cell.Container.Padding.Left}/{cell.Container.Padding.Right}");
+		return $"Page {page.Width:0.#}, list {entries.Width:0.#} (platform {itemsView.ActualWidth:0.#}), repeater {repeater?.ActualWidth:0.#}, card width {cardWidth:0.#}, scale {itemsView.XamlRoot?.RasterizationScale}; {layout}; cells: {string.Join("; ", cells)}";
 	}
 
 	static int LoadedCovers(CollectionView entries) =>
