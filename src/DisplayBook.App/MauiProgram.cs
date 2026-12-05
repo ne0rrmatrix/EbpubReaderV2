@@ -28,21 +28,15 @@ public static class MauiProgram
 #if MAUI_DEVFLOW
 		builder.AddMauiDevFlowAgent();
 
-		// The agent adds a handler to every HttpClient that reads each whole response so it can record it. The sync
-		// client's watch on the open book's position is a stream that never ends, so through that handler its request
-		// never completes and no position from another device ever arrives. Registered after the agent, so this runs
-		// after the agent has added its handler.
-		builder.Services.AddHttpClient(SyncConstants.HttpClientName)
-			.ConfigureAdditionalHttpMessageHandlers(static (handlers, _) =>
-			{
-				for (int index = handlers.Count - 1; index >= 0; index--)
-				{
-					if (handlers[index].GetType().Name == "DevFlowHttpHandler")
-					{
-						handlers.RemoveAt(index);
-					}
-				}
-			});
+		// The agent adds a handler to every HttpClient that reads each whole response so it can record it. Two clients
+		// can't go through it. The sync client's watch on the open book's position is a stream that never ends, so its
+		// request never completes and no position from another device ever arrives. The catalog client's feeds can be
+		// megabytes (Calibre's "By Newest" lists the whole library), and books download through it: the agent's read
+		// of a large response failed partway, it ignored the failure, and the app was left with a half-read response
+		// it couldn't read again ("The stream was already consumed"). Registered after the agent, so these run after
+		// it has added its handler.
+		RemoveDevFlowHttpHandler(builder.Services.AddHttpClient(SyncConstants.HttpClientName));
+		RemoveDevFlowHttpHandler(builder.Services.AddHttpClient(OpdsConstants.HttpClientName));
 #endif
 
 #if DEBUG
@@ -56,6 +50,20 @@ public static class MauiProgram
 
 		return builder.Build();
 	}
+
+#if MAUI_DEVFLOW
+	static void RemoveDevFlowHttpHandler(IHttpClientBuilder client) =>
+		client.ConfigureAdditionalHttpMessageHandlers(static (handlers, _) =>
+		{
+			for (int index = handlers.Count - 1; index >= 0; index--)
+			{
+				if (handlers[index].GetType().Name == "DevFlowHttpHandler")
+				{
+					handlers.RemoveAt(index);
+				}
+			}
+		});
+#endif
 
 	/// <summary>
 	/// Everything the app registers apart from the <see cref="App"/> itself and the
