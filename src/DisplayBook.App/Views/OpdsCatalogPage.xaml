@@ -36,7 +36,7 @@
                                    IsVisible="{Binding HasCover, Converter={StaticResource InverseBool}}" />
                             <!-- The whole cover, as the library shows it: the box takes its shape from the column
                                  (wider on Windows), and filling it cut the top and bottom off. -->
-                            <Image Source="{Binding CoverUrl}"
+                            <Image Source="{Binding Cover}"
                                    Aspect="AspectFit"
                                    HorizontalOptions="Fill"
                                    VerticalOptions="Fill"

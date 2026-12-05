@@ -84,8 +84,12 @@ public static class MauiProgram
 
 		builder.Services.AddSingleton<AppShell>();
 		builder.Services.AddSingleton<IBookCatalogService, BookCatalogService>();
+		// Signs requests in to the servers that need it (feeds, covers and downloads), with the saved credentials.
+		builder.Services.AddTransient<OpdsAuthenticationHandler>();
+		builder.Services.AddSingleton<OpdsCoverImages>();
 		builder.Services.AddHttpClient(OpdsConstants.HttpClientName)
-			.ConfigureHttpClient(client => client.Timeout = OpdsConstants.HttpClientTimeout);
+			.ConfigureHttpClient(client => client.Timeout = OpdsConstants.HttpClientTimeout)
+			.AddHttpMessageHandler<OpdsAuthenticationHandler>();
 		builder.Services.AddHttpClient<IOpdsParserService, OpdsParserService>(OpdsConstants.HttpClientName);
 		builder.Services.AddSingleton<IBonjourDiscoveryService, BonjourDiscoveryService>();
 		builder.Services.AddSingleton<IOpdsServerRepository, OpdsServerRepository>();
@@ -128,6 +132,7 @@ public static class MauiProgram
 		builder.Services.AddTransientWithShellRoute<BookDetailsPage, BookDetailsViewModel>("Details");
 		builder.Services.AddTransientWithShellRoute<ReaderPage, ReaderViewModel>("reader");
 		builder.Services.AddTransientWithShellRoute<OpdsServersPage, OpdsServersViewModel>("opds/servers");
+		builder.Services.AddTransientWithShellRoute<OpdsServerEditPage, OpdsServerEditViewModel>("opds/server");
 		builder.Services.AddTransientWithShellRoute<OpdsCatalogPage, OpdsCatalogViewModel>("opds/catalog");
 		builder.Services.AddTransientWithShellRoute<OpdsBookPage, OpdsBookViewModel>("opds/book");
 		builder.Services.AddTransientWithShellRoute<SettingsPage, SettingsViewModel>("settings");

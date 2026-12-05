@@ -21,9 +21,13 @@ public sealed partial class OpdsCatalogViewModel(
 	IOpdsEntryStagingCache entryStaging,
 	IDownloadQueueService queue,
 	DownloadCenterViewModel downloads,
+	OpdsCoverImages coverImages,
 	ILogger<OpdsCatalogViewModel> logger) : ObservableObject, IDisposable
 {
 	readonly IOpdsParserService parser = parser;
+
+	/// <summary>Cover images for the entries, signed in where the server needs it.</summary>
+	internal OpdsCoverImages CoverImages { get; } = coverImages;
 	readonly IOpdsCatalogCache cache = cache;
 	readonly IOpdsEntryStagingCache entryStaging = entryStaging;
 	readonly IDownloadQueueService queue = queue;
@@ -471,6 +475,11 @@ public sealed partial class OpdsCatalogViewModel(
 		await LoadFeedAsync(url, pushCrum: true);
 	}
 
+	/// <summary>What the catalog says when the server refused the request for want of a (right) sign-in.</summary>
+	internal const string UnauthorizedMessage =
+		"This server asks for a user name and password, and doesn't accept the ones saved (if any). Add or correct them " +
+		"on the servers page: Edit, beside the server.";
+
 	OpdsFeed? CurrentFeed { get; set; }
 
 	async Task LoadFeedAsync(string url, bool pushCrum, bool replaceCurrentCrumb = false, bool offerSections = false)
@@ -529,6 +538,11 @@ public sealed partial class OpdsCatalogViewModel(
 		catch (OperationCanceledException)
 		{
 			// Page went away; ignore.
+		}
+		catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+		{
+			logger.LogWarning(ex, "OPDS feed {Url} needs a sign-in", url);
+			StatusMessage = UnauthorizedMessage;
 		}
 		catch (Exception ex)
 		{

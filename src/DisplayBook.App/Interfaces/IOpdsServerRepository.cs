@@ -39,4 +39,11 @@ public interface IOpdsServerRepository
 	/// (trailing slashes ignored).
 	/// </summary>
 	OpdsServer? FindByUrl(string url);
+
+	/// <summary>
+	/// Finds the stored server a request URL belongs to: the same scheme, host and port, whatever the path (a server's
+	/// feeds, covers and downloads have different ones). Prefers one with credentials when several share the origin.
+	/// Safe to call from any thread.
+	/// </summary>
+	OpdsServer? FindByOrigin(Uri uri);
 }

@@ -19,6 +19,7 @@ public sealed partial class OpdsBookViewModel : ObservableObject, IDisposable
 	readonly IBookCatalogService catalog;
 	readonly IOpdsEntryStagingCache entryStaging;
 	readonly DownloadCenterViewModel downloads;
+	readonly OpdsCoverImages coverImages;
 	readonly ILogger<OpdsBookViewModel> logger;
 	CancellationTokenSource? loadCts;
 	bool isInLibrary;
@@ -31,6 +32,7 @@ public sealed partial class OpdsBookViewModel : ObservableObject, IDisposable
 		IBookCatalogService catalog,
 		IOpdsEntryStagingCache entryStaging,
 		DownloadCenterViewModel downloads,
+		OpdsCoverImages coverImages,
 		ILogger<OpdsBookViewModel> logger)
 	{
 		this.parser = parser;
@@ -38,6 +40,7 @@ public sealed partial class OpdsBookViewModel : ObservableObject, IDisposable
 		this.catalog = catalog;
 		this.entryStaging = entryStaging;
 		this.downloads = downloads;
+		this.coverImages = coverImages;
 		this.logger = logger;
 	}
 
@@ -54,7 +57,15 @@ public sealed partial class OpdsBookViewModel : ObservableObject, IDisposable
 
 	public bool HasCover => !string.IsNullOrWhiteSpace(CoverUrl);
 
-	partial void OnCoverUrlChanged(string? value) => OnPropertyChanged(nameof(HasCover));
+	/// <summary>The cover to show, signed in where the server needs it.</summary>
+	[ObservableProperty]
+	public partial ImageSource? CoverImage { get; set; }
+
+	partial void OnCoverUrlChanged(string? value)
+	{
+		CoverImage = coverImages.For(value);
+		OnPropertyChanged(nameof(HasCover));
+	}
 
 	[ObservableProperty]
 	public partial string? Authors { get; set; }

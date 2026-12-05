@@ -49,6 +49,13 @@ public sealed partial class OpdsServerDisplayModel(OpdsServer server, OpdsServer
 
 	bool CanOpen() => IsEnabled;
 
+	/// <summary>Opens the page that edits this server's name, address and sign-in.</summary>
+	[RelayCommand]
+	Task EditAsync() => parent.EditServerAsync(this);
+
+	/// <summary>Whether a sign-in is saved for this server, shown on its row.</summary>
+	public bool HasSignIn { get; } = server.HasCredentials;
+
 	[RelayCommand]
 	async Task RemoveAsync()
 	{
@@ -85,6 +92,11 @@ public sealed partial class CatalogEntryModel(OpdsEntry entry, bool isBook, Opds
 		string.IsNullOrWhiteSpace(entry.Cover?.Url) ? entry.Cover?.ThumbnailUrl : entry.Cover.Url);
 
 	public bool HasCover => !string.IsNullOrWhiteSpace(CoverUrl);
+
+	/// <summary>The cover to show, made when it's first bound.</summary>
+	public ImageSource? Cover => cover ??= parent.CoverImages.For(CoverUrl);
+
+	ImageSource? cover;
 
 	/// <summary>
 	/// True while the catalog is in selection mode and this entry is a book, which is what

@@ -18,19 +18,25 @@ public sealed class OpdsServer
 	public bool IsEnabled { get; set; } = true;
 
 	/// <summary>
-	/// Optional HTTP Basic auth username (empty means no auth).
+	/// Optional user name, for a server that asks for one: answered with HTTP Basic or Digest authentication, whichever the
+	/// server asks for (see <see cref="Services.OpdsAuthenticationHandler"/>). Empty means no sign-in.
 	/// </summary>
 	public string? Username { get; set; }
 
 	/// <summary>
-	/// Optional HTTP Basic auth password (stored with the server profile; see security notes in docs).
+	/// The password for <see cref="Username"/> (stored with the server profile; see security notes in docs).
 	/// </summary>
 	public string? Password { get; set; }
 
 	/// <summary>
-	/// Optional API key sent as the <c>Authorization: Bearer</c> header when present.
+	/// Optional API key sent as the <c>Authorization: Bearer</c> header, for a server that takes one instead of a user
+	/// name and password.
 	/// </summary>
 	public string? ApiKey { get; set; }
+
+	/// <summary>Whether requests to this server carry credentials.</summary>
+	[System.Text.Json.Serialization.JsonIgnore]
+	public bool HasCredentials => !string.IsNullOrWhiteSpace(Username) || !string.IsNullOrWhiteSpace(ApiKey);
 
 	/// <summary>
 	/// Arbitrary metadata (e.g. the mDNS service name, host:port).
