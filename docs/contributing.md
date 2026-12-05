@@ -9,7 +9,7 @@ Thanks for helping with DisplayBook. This page covers how to propose a change, t
 3. Keep each change focused, and follow the conventions below. `.editorconfig` and the build's analyzers enforce most of them.
 4. Add or update tests for what you changed (see [Testing](testing.md)), and run the suites that cover it.
 5. Check for SonarQube Cloud issues before pushing: run `.\tools\sonar-precheck.ps1`, and in VS Code **SonarQube: Analyze Changed Files with SonarQube** (see [Testing](testing.md#checking-for-sonarqube-cloud-issues-before-pushing)).
-6. Test the change on each platform it affects.
+6. Test the change on each platform it affects. CI runs the device tests only on Windows, so run them locally on Android (from Windows) and on iOS and Mac Catalyst (on a Mac) when the change can affect those platforms; see [Device tests](testing.md#device-tests).
 7. Open a pull request against `main`. Describe what changes for users and how you checked it. CI builds the solution, runs the tests with coverage, and posts SonarQube Cloud's analysis on the pull request.
 
 Commit messages follow the existing history: a short summary line in the imperative ("Fix…", "Add…"), and a body explaining why when that isn't obvious.

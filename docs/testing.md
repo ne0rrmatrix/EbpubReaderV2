@@ -127,14 +127,14 @@ Pull requests from Dependabot and from forks get no repository secrets. Without 
 
 Platform-only code that no test here can run (Android, iOS and Mac files and folders, the app's platform entry points), the tests themselves, and `tools/` are excluded from coverage. Results are on [SonarQube Cloud](https://sonarcloud.io/project/overview?id=ne0rrmatrix_EbpubReaderV2).
 
-`.github/workflows/device-tests.yml` runs the device tests on the other platforms, on the same events, with the same scripts:
+The device tests on Android, iOS and Mac Catalyst don't run on CI: run them locally before pushing, Android on Windows (a booted emulator or a connected device) and iOS and Mac Catalyst on a Mac, with the scripts under [Device tests](#device-tests). `.github/workflows/device-tests.yml` can still run them on GitHub's runners by hand, from the Actions tab (Device Tests > Run workflow), with the same scripts:
 
 | Job | Runner | What it does |
 | --- | --- | --- |
 | Android API 36 | `ubuntu-24.04` | Enables KVM, builds the APK, boots an x86_64 emulator (`reactivecircus/android-emulator-runner`) and runs `android.ps1` |
 | iOS Simulator, Mac Catalyst | `xcode-27` (GitHub's macOS image with Xcode 27) | Selects Xcode 27.2, the version the .NET 11 iOS and Mac Catalyst workloads build with, and runs `apple.ps1` |
 
-Each job uploads `artifacts/device-tests/` (the xUnit results, XHarness's logs and logcat). Run it by hand from the Actions tab, with an optional TestFilter.
+Each job uploads `artifacts/device-tests/` (the xUnit results, XHarness's logs and logcat). The run takes an optional TestFilter.
 
 ## Checking for SonarQube Cloud issues before pushing
 
