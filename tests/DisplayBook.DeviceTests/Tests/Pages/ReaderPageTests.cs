@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using DisplayBook.App.Interfaces;
 using DisplayBook.App.Models;
@@ -61,7 +62,29 @@ public class ReaderPageTests : AppDataTest
 		}
 
 		await Wait.UntilAsync(() => !string.IsNullOrEmpty(viewModel.Locator.ResourceHref), "the reader to report its position", readerTimeout);
+		await WaitForQuietBridgeAsync(reader);
 		return new OpenReader(page, reader, viewModel, book);
+	}
+
+	/// <summary>
+	/// Waits until the reader has sent no bridge message for a moment. Just after a book opens, EpubText.js can still
+	/// send a few (such as a repeated locationChanged), and a test's own bridge navigation sent then can be replaced by
+	/// one of them and lost.
+	/// </summary>
+	static async Task WaitForQuietBridgeAsync(EpubReaderView reader)
+	{
+		TimeSpan quietFor = TimeSpan.FromMilliseconds(500);
+		Stopwatch sinceLastMessage = Stopwatch.StartNew();
+		void OnMessageReceived(object? sender, ReaderMessageEventArgs e) => sinceLastMessage.Restart();
+		reader.MessageReceived += OnMessageReceived;
+		try
+		{
+			await Wait.UntilAsync(() => sinceLastMessage.Elapsed >= quietFor, "the reader's bridge messages to settle", readerTimeout);
+		}
+		finally
+		{
+			reader.MessageReceived -= OnMessageReceived;
+		}
 	}
 
 	/// <summary>
