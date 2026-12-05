@@ -355,7 +355,13 @@ public partial class ReaderViewModel(
 		await Shell.Current.GoToAsync("..");
 	}
 
-	public async Task UpdateLocatorAsync(EpubLocator locator)
+	/// <summary>
+	/// Records the position the reader reports. With <paramref name="isSetByApp"/> (the reader arrived where the app
+	/// sent it: the book's start position, or one synced from another device) it's saved on this device but not
+	/// synced: it isn't a new reading position, and syncing it, stamped now, made another device offer it back, which
+	/// then synced its own copy back here, and so on.
+	/// </summary>
+	public async Task UpdateLocatorAsync(EpubLocator locator, bool isSetByApp = false)
 	{
 		EpubLocator previousLocator = Locator;
 		Locator = locator;
@@ -373,7 +379,7 @@ public partial class ReaderViewModel(
 		// reading position: stamping a relayout as "now" would both mask a newer position synced
 		// from another device (see CheckForNewerRemotePositionAsync) and push this device's stale
 		// position over it.
-		if (IsSamePosition(previousLocator, locator))
+		if (IsSamePosition(previousLocator, locator) || isSetByApp)
 		{
 			return;
 		}

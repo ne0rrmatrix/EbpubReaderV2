@@ -179,6 +179,30 @@ test.describe("turning pages", () => {
         await expect(reader.location()).toHaveText(/^Chapter One · Page (\d+) of \1$/u);
     });
 
+    // The app syncs the reported position to other devices, which resume by its character offset: going back into a
+    // chapter has to report where it lands, its last page, not the chapter's start.
+    test("going back into the previous chapter reports its last page", async ({ reader }) => {
+        await reader.frame.locator("body").press("End");
+        const end = await reader.waitForMessage("locationChanged", (location) =>
+            location.resourceHref === spine[1].href && location.page === location.pageCount - 1 && location.pageCount > 1);
+        await reader.frame.locator("body").press("ArrowRight");
+        await reader.waitForMessage("locationChanged", (location) => location.resourceHref === spine[2].href);
+        const before = reader.messages.length;
+
+        await reader.frame.locator("body").press("ArrowLeft");
+        await expect(reader.location()).toHaveText(/^Chapter One · Page (\d+) of \1$/u);
+        await expect.poll(() => reader.messages.slice(before).filter((message) => message.type === "locationChanged").length).toBeGreaterThan(0);
+        await reader.page.waitForTimeout(500);
+
+        const reported = reader.messages.slice(before).filter((message) => message.type === "locationChanged").map((message) => message.payload);
+        expect(reported.at(-1)).toMatchObject({
+            resourceHref: spine[1].href,
+            page: end.payload.pageCount - 1,
+            pageCount: end.payload.pageCount,
+            charOffset: end.payload.charOffset
+        });
+    });
+
     test("tapping the edges turns pages and the middle toggles the toolbar", async ({ reader }) => {
         const box = await reader.page.locator("#page").boundingBox();
         await reader.page.mouse.click(box.x + box.width * 0.95, box.y + box.height / 2);
@@ -419,6 +443,50 @@ test.describe("positions from the app", () => {
 
         await expect(reader.location()).toHaveText(/^Chapter Two · Page 3 of/u);
         await reader.waitForMessage("locationChanged", (message) => message.resourceHref === spine[2].href && message.page === 2);
+    });
+
+    // What another device's position does when the app applies it: a chapter's last page, captured where that page
+    // was reported, has to open there, not at the chapter's start.
+    test("setLocator opens another chapter at the last page it reported", async ({ reader }) => {
+        await reader.call("setLocator", spine[1].href, 0, -1);
+        await reader.frame.locator("body").press("End");
+        const end = await reader.waitForMessage("locationChanged", (location) =>
+            location.resourceHref === spine[1].href && location.page === location.pageCount - 1 && location.pageCount > 1);
+        await reader.call("setLocator", spine[2].href, 0, -1);
+        await expect(reader.location()).toHaveText(/^Chapter Two · Page 1 of/u);
+
+        await reader.call("setLocator", spine[1].href, end.payload.page, end.payload.charOffset);
+
+        await expect(reader.location()).toHaveText(/^Chapter One · Page (\d+) of \1$/u);
+    });
+
+    // The same, with the position captured on a narrow device (a tablet) and applied on a wide one (a desktop window
+    // with two columns), as when it's synced from one to the other.
+    test("setLocator opens a last page captured in a different layout near the chapter's end", async ({ reader }) => {
+        await reader.page.setViewportSize({ width: 420, height: 800 });
+        await reader.call("setLocator", spine[1].href, 0, -1);
+        await reader.frame.locator("body").press("End");
+        const end = await reader.waitForMessage("locationChanged", (location) =>
+            location.resourceHref === spine[1].href && location.page === location.pageCount - 1 && location.pageCount > 1);
+        await reader.page.setViewportSize({ width: 1400, height: 800 });
+        await reader.call("setLocator", spine[2].href, 0, -1);
+        await expect(reader.location()).toHaveText(/^Chapter Two · Page 1 of/u);
+
+        await reader.call("setLocator", spine[1].href, end.payload.page, end.payload.charOffset);
+
+        await expect(reader.location()).toHaveText(/^Chapter One · Page (\d+) of \1$/u);
+    });
+
+    // The app syncs only the user's moves: where the reader arrives because the app sent it isn't a new position.
+    test("positions the app sets are reported as such until the user moves on", async ({ reader }) => {
+        await reader.call("setLocator", spine[2].href, 0, -1);
+        const set = await reader.waitForMessage("locationChanged", (location) => location.resourceHref === spine[2].href && location.page === 0);
+        expect(set.payload.setByApp).toBe(true);
+
+        await reader.frame.locator("body").press("ArrowRight");
+
+        const moved = await reader.waitForMessage("locationChanged", (location) => location.resourceHref === spine[2].href && location.page === 1);
+        expect(moved.payload.setByApp).toBe(false);
     });
 
     test("setLocator resolves a character offset", async ({ reader }) => {

@@ -290,7 +290,7 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 	}
 #endif
 
-	async void OnLocationChanged(object? sender, EpubLocator locator)
+	async void OnLocationChanged(object? sender, ReaderLocationChangedEventArgs e)
 	{
 		if (sender is null)
 		{
@@ -299,7 +299,7 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 
 		try
 		{
-			await viewModel.UpdateLocatorAsync(locator);
+			await viewModel.UpdateLocatorAsync(e.Locator, e.IsSetByApp);
 		}
 		catch (Exception exception)
 		{
