@@ -97,8 +97,11 @@ jobs:
           # the SonarQube Cloud analysis is skipped. (To analyze Dependabot PRs too, add SONAR_TOKEN
           # as a Dependabot secret as well: Settings > Secrets and variables > Dependabot.)
           $analyze = -not [string]::IsNullOrEmpty($env:SONAR_TOKEN)
+          # The reader script's LCOV report by absolute path: the .NET scanner analyses each project as a
+          # module and resolves a relative report path from that module's folder, so the module holding
+          # EpubText.js (src/DisplayBook.Viewer) never found it and counted every line of it as uncovered.
           if ($analyze) {
-            ${{ runner.temp }}\scanner\dotnet-sonarscanner begin /k:"ne0rrmatrix_EbpubReaderV2" /o:"ne0rrmatrix" /d:sonar.token="$env:SONAR_TOKEN" /d:sonar.cs.vscoveragexml.reportsPaths="artifacts/coverage/coverage.xml" /d:sonar.javascript.lcov.reportPaths="artifacts/coverage/reader-js/lcov.info" /d:sonar.coverage.exclusions="${{ env.COVERAGE_EXCLUSIONS }}"
+            ${{ runner.temp }}\scanner\dotnet-sonarscanner begin /k:"ne0rrmatrix_EbpubReaderV2" /o:"ne0rrmatrix" /d:sonar.token="$env:SONAR_TOKEN" /d:sonar.cs.vscoveragexml.reportsPaths="artifacts/coverage/coverage.xml" /d:sonar.javascript.lcov.reportPaths="${{ github.workspace }}\artifacts\coverage\reader-js\lcov.info" /d:sonar.coverage.exclusions="${{ env.COVERAGE_EXCLUSIONS }}"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
             Write-Host '::warning::SONAR_TOKEN is not available to this run (Dependabot or fork pull request); building and testing without SonarQube Cloud analysis.'
