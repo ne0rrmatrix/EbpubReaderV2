@@ -14,7 +14,7 @@ If `aapt2` fails with `APT2098` in a deeply nested folder (a git worktree, for e
 
 ### iOS or Mac Catalyst build fails
 
-On Windows, these targets compile but can't be packaged or run; that needs a Mac with Xcode. On the Mac, check that Xcode's command-line tools are selected (`xcode-select -p`) and that the MAUI workload is installed (`dotnet workload list`).
+On Windows, these targets compile but can't be packaged or run; that needs a Mac with Xcode. On the Mac, check that the MAUI workload is installed (`dotnet workload list`) and that the active Xcode (`xcode-select -p`, `xcodebuild -version`) is the version the iOS workload was made for: the workload's pack folder names it, such as `Microsoft.iOS.Sdk.net11.0_27.2` under the .NET install's `packs` folder. Switch with `sudo xcode-select -s /Applications/<that Xcode>.app/Contents/Developer`. `tools/device-tests/apple.ps1` checks this before building and stops with exit code 3 on a mismatch.
 
 ### `dotnet` reports the wrong SDK, or none
 

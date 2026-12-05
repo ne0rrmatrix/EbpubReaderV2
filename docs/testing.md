@@ -41,7 +41,7 @@ One script per platform, in `tools/device-tests`. Each builds the app, runs the 
 ```powershell
 .\tools\device-tests\windows.ps1
 .\tools\device-tests\android.ps1                     # a booted emulator or one connected device
-pwsh tools/device-tests/apple.ps1 -Platform ios           # on a Mac; XHarness picks a simulator
+pwsh tools/device-tests/apple.ps1 -Platform ios           # on a Mac; an iPhone simulator on the active Xcode's iOS runtime (-Device <udid> for another)
 pwsh tools/device-tests/apple.ps1 -Platform maccatalyst   # on a Mac
 ```
 
