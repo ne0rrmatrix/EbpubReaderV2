@@ -3,11 +3,16 @@
 
     // The native side calls into these (see EpubReaderView's EvaluateJavaScriptAsync calls), so
     // the property is genuinely added to window rather than being a stray global.
-    /** @type {Window & { DisplayBookReader?: Record<string, Function> }} */
+    // The native message channels (see findNativeChannel) are added to window by the platform.
+    /** @typedef {{ postMessage(message: string): void }} NativeChannel */
+    /** @type {Window & {
+     *     DisplayBookReader?: Record<string, Function>,
+     *     chrome?: { webview?: NativeChannel },
+     *     webkit?: { messageHandlers?: { displayBook?: NativeChannel } },
+     *     displayBookBridge?: NativeChannel
+     * }} */
     const readerWindow = window;
 
-    const query = new URLSearchParams(window.location.search);
-    const BRIDGE_URL = query.get("bridge") ?? "displaybook://bridge";
     const FRAME_STYLE_ID = "display-book-pagination-style";
     const VIRTUAL_COLUMN_CLASS = "display-book-virtual-column";
     const MIN_SWIPE_DISTANCE = 42;
@@ -383,9 +388,20 @@
         scroller.scrollLeft = 0;
     }
 
+    // Each platform's WebView has its own channel for messages to native, set up before the
+    // shell loads: WebView2's postMessage on Windows (ReaderAssetHost.windows.cs), the
+    // displayBookBridge web message listener on Android (ReaderAssetHost.android.cs), and the
+    // displayBook script message handler on iOS/Mac Catalyst (ReaderWebViewHandler.apple.cs).
+    // Each one delivers every message, in order.
+    const nativeChannel = readerWindow.chrome?.webview
+        ?? readerWindow.webkit?.messageHandlers?.displayBook
+        ?? readerWindow.displayBookBridge;
+    if (!nativeChannel) {
+        throw new Error("The reader has no message channel to the app.");
+    }
+
     function notifyNative(type, payload = {}) {
-        const message = JSON.stringify({ type, payload });
-        window.location.href = `${BRIDGE_URL}?message=${encodeURIComponent(message)}`;
+        nativeChannel.postMessage(JSON.stringify({ type, payload }));
     }
 
     function getAbsoluteUrl(href, baseUrl) {

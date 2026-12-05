@@ -24,6 +24,19 @@ sealed class ReaderSelectionWebView(WebViewHandler handler, Android.Content.Cont
 	/// </summary>
 	public Action<string>? LookupRequestedHandler { get; set; }
 
+	/// <summary>
+	/// Gets the reader's messages from the <c>displayBookBridge</c> web message listener. Set
+	/// the same way as <see cref="LookupRequestedHandler"/>; the listener itself is added once
+	/// per WebView (see <see cref="HasBridgeMessageListener"/>).
+	/// </summary>
+	public Func<string, Task>? BridgeMessageHandler { get; set; }
+
+	/// <summary>
+	/// Whether ReaderAssetHost.android.cs has added its web message listener to this WebView.
+	/// A listener can't be replaced once a page has loaded, so it's added only once.
+	/// </summary>
+	public bool HasBridgeMessageListener { get; set; }
+
 	public override ActionMode? StartActionMode(ActionMode.ICallback? callback, ActionModeType type)
 	{
 		// The Chromium-backed WebView requests the floating toolbar (API 23+) for

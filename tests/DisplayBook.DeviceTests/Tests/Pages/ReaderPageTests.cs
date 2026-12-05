@@ -15,7 +15,7 @@ namespace DisplayBook.DeviceTests.Tests.Pages;
 /// <summary>
 /// The reader end to end: the real ReaderPage in the app shell, its EpubReaderView hosting the
 /// real WebView and JavaScript reader, and the bridge between them. Bridge messages are sent from
-/// JavaScript exactly the way the reader sends them, by navigating to displaybook://bridge.
+/// JavaScript exactly the way the reader sends them, posted to the WebView's message channel.
 /// Synced reading positions come from the fake Firebase server.
 /// </summary>
 [Category(TestCategory.ReaderPage)]
@@ -88,8 +88,7 @@ public class ReaderPageTests : AppDataTest
 	}
 
 	/// <summary>
-	/// Sends a bridge message as EpubText.js's notifyNative does, and waits for the reader to receive it. A bridge
-	/// navigation started while the previous one is still pending replaces it, so messages go one at a time.
+	/// Sends a bridge message as EpubText.js's notifyNative does, and waits for the reader to receive it.
 	/// </summary>
 	static async Task SendBridgeMessageAsync(EpubReaderView reader, string type, string payloadJson = "{}")
 	{
@@ -98,7 +97,7 @@ public class ReaderPageTests : AppDataTest
 		reader.MessageReceived += OnMessageReceived;
 		try
 		{
-			await NavigateBridgeAsync(reader, $"'?message=' + encodeURIComponent(JSON.stringify({{ type: '{type}', payload: {payloadJson} }}))");
+			await PostBridgeMessagesAsync(reader, BridgeMessage(type, payloadJson));
 			await Wait.UntilAsync(() => received, $"the reader to receive the {type} bridge message");
 		}
 		finally
@@ -107,8 +106,24 @@ public class ReaderPageTests : AppDataTest
 		}
 	}
 
-	static async Task NavigateBridgeAsync(EpubReaderView reader, string queryExpression) =>
-		await reader.FindByName<WebView>("ReaderWebView").EvaluateJavaScriptAsync($"window.location.href = 'displaybook://bridge' + {queryExpression}; 'sent'");
+	/// <summary>A JS expression for a bridge message's JSON, as notifyNative builds it.</summary>
+	static string BridgeMessage(string type, string payloadJson = "{}") =>
+		$"JSON.stringify({{ type: '{type}', payload: {payloadJson} }})";
+
+	/// <summary>
+	/// Posts messages, all in one go, to the WebView's message channel, which EpubText.js finds the same way. Fails if
+	/// the platform didn't give the reader a channel.
+	/// </summary>
+	static async Task PostBridgeMessagesAsync(EpubReaderView reader, params string[] messageExpressions)
+	{
+		string posts = string.Concat(messageExpressions.Select(message => $"channel.postMessage({message}); "));
+		string? result = await reader.FindByName<WebView>("ReaderWebView").EvaluateJavaScriptAsync(
+			"(() => { const channel = window.chrome?.webview ?? window.webkit?.messageHandlers?.displayBook ?? window.displayBookBridge; " +
+			$"if (!channel) {{ return 'missing'; }} {posts}return 'posted'; }})()");
+
+		// Platforms disagree about whether a string result comes back quoted.
+		Assert.Contains("posted", result ?? string.Empty, StringComparison.Ordinal);
+	}
 
 	static async Task<BookSummary?> SavedBookAsync(string bookId) =>
 		await TestApp.GetService<IBookCatalogService>().GetBookAsync(bookId);
@@ -225,30 +240,55 @@ public class ReaderPageTests : AppDataTest
 		open.Reader.ReaderError += (_, error) => errors.Add(error);
 		open.Reader.SettingsRequested += (_, _) => settingsRequests++;
 
-		await SendBridgeMessageAsync(open.Reader, "themeChanged", "{ theme: '" + sentTheme + "' }");
-		await SendBridgeMessageAsync(open.Reader, "themeChanged", "{ theme: '' }");
-		await SendBridgeMessageAsync(open.Reader, "chromeVisibilityChanged", "{ visible: true }");
-		await SendBridgeMessageAsync(open.Reader, "chromeVisibilityChanged", "{ visible: 'yes' }");
-		await SendBridgeMessageAsync(open.Reader, "requestSettings");
-		await SendBridgeMessageAsync(open.Reader, "readerError", "{ message: 'Chapter failed to render.' }");
-		await SendBridgeMessageAsync(open.Reader, "readerError", "{ message: '' }");
-		await SendBridgeMessageAsync(open.Reader, "openExternalLink", "{ url: 'ftp://example.invalid/book' }");
-		await SendBridgeMessageAsync(open.Reader, "somethingNew");
-		// These two never reach MessageReceived, only ReaderError, so wait for each error in turn.
-		await NavigateBridgeAsync(open.Reader, "'?message=' + encodeURIComponent('{ not json')");
-		await Wait.UntilAsync(() => errors.Count == 3, "the reader to reject the invalid JSON");
-		await NavigateBridgeAsync(open.Reader, "'?other=1'");
-
+		// Back to back, as the reader sends them: every one must arrive, in order, including the one after the two
+		// the reader rejects.
+		await PostBridgeMessagesAsync(
+			open.Reader,
+			BridgeMessage("themeChanged", "{ theme: '" + sentTheme + "' }"),
+			BridgeMessage("themeChanged", "{ theme: '' }"),
+			BridgeMessage("chromeVisibilityChanged", "{ visible: true }"),
+			BridgeMessage("chromeVisibilityChanged", "{ visible: 'yes' }"),
+			BridgeMessage("requestSettings"),
+			BridgeMessage("readerError", "{ message: 'Chapter failed to render.' }"),
+			BridgeMessage("readerError", "{ message: '' }"),
+			BridgeMessage("openExternalLink", "{ url: 'ftp://example.invalid/book' }"),
+			BridgeMessage("somethingNew"),
+			"'{ not json'",
+			"''",
+			BridgeMessage("chromeVisibilityChanged", "{ visible: false }"));
 		await Wait.UntilAsync(
-			() => errors.Count == 4 && themes.Contains(sentTheme) && chrome.Count == 1 && settingsRequests == 1,
+			() => errors.Count == 4 && themes.Contains(sentTheme) && chrome.Count == 2 && settingsRequests == 1,
 			() => $"every bridge message to be handled (errors: [{string.Join(" | ", errors)}], themes: [{string.Join(", ", themes)}], chrome: {chrome.Count}, settings requests: {settingsRequests})");
+
 		Assert.Single(themes, theme => theme == sentTheme);
 		Assert.DoesNotContain(string.Empty, themes);
-		Assert.Equal([true], chrome);
+		Assert.Equal([true, false], chrome);
 		Assert.Equal("Chapter failed to render.", errors[0]);
 		Assert.Equal("The reader could not open the publication.", errors[1]);
 		Assert.StartsWith("The reader bridge sent invalid JSON", errors[2]);
 		Assert.Equal("The reader bridge sent an empty message.", errors[3]);
+	}
+
+	// A listener that throws while a message is handled is reported as a reader error, and the channel carries on with
+	// the messages after it.
+	[UIFact]
+	public async Task BridgeMessage_WhoseHandlingFails_IsReportedAndTheNextStillArrives()
+	{
+		OpenReader open = await OpenAsync(await ImportBookAsync());
+		List<string> errors = [];
+		List<bool> chrome = [];
+		open.Reader.ReaderError += (_, error) => errors.Add(error);
+		open.Reader.ChromeVisibilityChanged += (_, visible) => chrome.Add(visible);
+		open.Reader.ThemeChanged += (_, _) => throw new InvalidOperationException("The theme listener failed.");
+
+		await PostBridgeMessagesAsync(
+			open.Reader,
+			BridgeMessage("themeChanged", "{ theme: 'night' }"),
+			BridgeMessage("chromeVisibilityChanged", "{ visible: true }"));
+		await Wait.UntilAsync(() => errors.Count == 1 && chrome.Count == 1, () => $"both messages to be handled (errors: [{string.Join(" | ", errors)}], chrome: {chrome.Count})");
+
+		Assert.Equal("The theme listener failed.", errors[0]);
+		Assert.Equal([true], chrome);
 	}
 
 	[UIFact]

@@ -203,7 +203,7 @@ public partial class EpubReaderView : ContentView
 		// The last attempt's timeout isn't caught, so the loop ends in a break or a throw.
 		for (int attempt = 1; attempt <= shellReadyAttempts; attempt++)
 		{
-			await assetHost.InitializeAsync(ReaderWebView, publicationSource, HandleNativeNavigationAsync, HandleDictionaryLookupRequested, cancellationToken);
+			await assetHost.InitializeAsync(ReaderWebView, publicationSource, HandleBridgeMessageAsync, HandleDictionaryLookupRequested, cancellationToken);
 			isReadyForLocationChanges = false;
 			readerReadyReceived = false;
 			pendingStartLocator = null;
@@ -494,23 +494,6 @@ public partial class EpubReaderView : ContentView
 		}
 	}
 
-	async void OnWebViewNavigating(object? sender, WebNavigatingEventArgs e)
-	{
-		try
-		{
-			await HandleNavigationAsync(e.Url, cancelNavigation: () => e.Cancel = true);
-		}
-		catch (Exception exception)
-		{
-			RaiseReaderError(exception.Message);
-		}
-	}
-
-	Task HandleNativeNavigationAsync(string url)
-	{
-		return HandleNavigationAsync(url, cancelNavigation: null);
-	}
-
 	/// <summary>
 	/// Adapts the async lookup to the void-returning native selection callbacks -- Android's
 	/// ActionMode item click and the WinUI context-menu item's CustomItemSelected -- which are the
@@ -537,17 +520,14 @@ public partial class EpubReaderView : ContentView
 		}
 	}
 
-	async Task HandleNavigationAsync(string? url, Action? cancelNavigation)
+	/// <summary>
+	/// Handles one message from the reader's JS, the JSON <c>notifyNative</c> posted to the
+	/// WebView's message channel (WebView2's <c>postMessage</c>, Android's web message listener,
+	/// WebKit's script message handler; see <see cref="IReaderAssetHost.InitializeAsync"/>). The
+	/// channel calls this on the UI thread, once for each message, in the order they were posted.
+	/// </summary>
+	async Task HandleBridgeMessageAsync(string rawMessage)
 	{
-		if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
-			!string.Equals(uri.Scheme, "displaybook", StringComparison.OrdinalIgnoreCase) ||
-			!string.Equals(uri.Host, "bridge", StringComparison.OrdinalIgnoreCase))
-		{
-			return;
-		}
-
-		cancelNavigation?.Invoke();
-		string? rawMessage = GetQueryParameter(uri, "message");
 		if (string.IsNullOrWhiteSpace(rawMessage))
 		{
 			RaiseReaderError("The reader bridge sent an empty message.");
@@ -565,6 +545,10 @@ public partial class EpubReaderView : ContentView
 		catch (JsonException exception)
 		{
 			RaiseReaderError($"The reader bridge sent invalid JSON: {exception.Message}");
+		}
+		catch (Exception exception)
+		{
+			RaiseReaderError(exception.Message);
 		}
 	}
 
@@ -776,19 +760,5 @@ public partial class EpubReaderView : ContentView
 		isReadyForLocationChanges = true;
 		LoadingOverlay.IsVisible = false;
 		ReaderReady?.Invoke(this, EventArgs.Empty);
-	}
-
-	static string? GetQueryParameter(Uri uri, string name)
-	{
-		foreach (string pair in uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries))
-		{
-			string[] parts = pair.Split('=', 2);
-			if (parts.Length == 2 && string.Equals(Uri.UnescapeDataString(parts[0]), name, StringComparison.Ordinal))
-			{
-				return Uri.UnescapeDataString(parts[1].Replace('+', ' '));
-			}
-		}
-
-		return null;
 	}
 }
