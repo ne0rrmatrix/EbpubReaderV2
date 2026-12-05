@@ -63,6 +63,15 @@
 		<DefineConstants>$(DefineConstants);MACCATALYST_KEYCHAIN</DefineConstants>
 	</PropertyGroup>
 
+	<!-- The Firebase Web API key, for the FirebaseLive tests, from DisplayBook.App's gitignored
+	     Secrets.local.props: baked into this assembly on Android, iOS and Mac Catalyst the way
+	     DisplayBook.App bakes it into its own (FirebaseOptions reads it back). Windows reads the
+	     MY_APP_SECRET environment variable instead. Without a key the FirebaseLive tests are skipped. -->
+	<Import Project="..\..\src\DisplayBook.App\Secrets.local.props" Condition="Exists('..\..\src\DisplayBook.App\Secrets.local.props')" />
+	<ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+		<AssemblyMetadata Include="FirebaseWebApiKeyEncoded" Value="$(FirebaseWebApiKeyEncoded)" />
+	</ItemGroup>
+
 	<Import Project="..\DisplayBook.DeviceTests.Runners\DisplayBook.DeviceTests.Runners.props" />
 
 	<ItemGroup>

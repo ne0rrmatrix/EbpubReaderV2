@@ -19,6 +19,7 @@ public static class TestCategory
 	public const string DownloadCenter = nameof(DownloadCenter);
 	public const string DownloadQueue = nameof(DownloadQueue);
 	public const string FirebaseAuth = nameof(FirebaseAuth);
+	public const string FirebaseLive = nameof(FirebaseLive);
 	public const string GoogleBooksOptions = nameof(GoogleBooksOptions);
 	public const string Infrastructure = nameof(Infrastructure);
 	public const string LibraryPage = nameof(LibraryPage);
