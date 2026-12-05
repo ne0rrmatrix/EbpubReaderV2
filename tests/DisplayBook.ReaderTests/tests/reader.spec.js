@@ -79,6 +79,21 @@ test.describe("opening a publication", () => {
         await expect(reader.frame.locator("html")).toHaveClass(/cover-page/u);
     });
 
+    // Where a book opens is the app's doing, not the user's: reported as theirs, the first chapter was synced to other
+    // devices as the newest position, over the one the app was about to open. A resize re-reports the position with no
+    // input from the user, so it still counts as set by the app.
+    test("a book's opening position is reported as set by the app", async ({ reader }) => {
+        await reader.open();
+        await reader.load();
+        const before = reader.messages.length;
+        const reported = () => reader.messages.slice(before).filter((message) => message.type === "locationChanged");
+
+        await reader.page.setViewportSize({ width: 900, height: 500 });
+
+        await expect.poll(() => reported().length).toBeGreaterThan(0);
+        expect(reported().map((message) => message.payload.setByApp)).not.toContain(false);
+    });
+
     test("rejects a publication without a spine", async ({ reader }) => {
         await reader.open();
 

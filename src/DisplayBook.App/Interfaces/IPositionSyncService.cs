@@ -19,6 +19,12 @@ public interface IPositionSyncService
 	/// <summary>Sends any pending debounced push immediately (e.g. when leaving the reader).</summary>
 	Task FlushPendingPushAsync();
 
+	/// <summary>
+	/// Drops any pending debounced push without sending it: the position it carries has been superseded by one this
+	/// device didn't move to itself (another device's, accepted), which mustn't be overwritten with it.
+	/// </summary>
+	void CancelPendingPush();
+
 	Task<RemoteReadingPosition?> TryPullPositionAsync(string contentHash, CancellationToken cancellationToken = default);
 
 	/// <summary>

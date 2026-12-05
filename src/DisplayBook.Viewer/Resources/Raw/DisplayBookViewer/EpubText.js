@@ -2082,6 +2082,10 @@
         state.spine = [];
         state.toc = [];
         state.progressSeek = { isLoading: false, pendingValue: null, behavior: "auto" };
+        // Where a book opens (its first chapter, then the position the app sends) is the app's doing, not the
+        // user's, until they touch, scroll or press a key. Reported as theirs, the first chapter was pushed to
+        // other devices as the newest position, over the one the app was about to open.
+        state.locationSetByApp = true;
         hideLookupButton();
         setReaderChromeVisible(false);
         elements.contentsList.replaceChildren();
