@@ -31,7 +31,7 @@ DisplayBook connects to the standard Calibre Content server. To start it:
    - **Name** — a label for your records
    - **URL** — the OPDS root feed, e.g. `http://192.168.1.5:8080/opds`
    - **Username / password** — optional, only if the server requires authentication
-4. Browse catalogs: feeds render as book lists with covers, titles, authors, and pagination (`Next`/`Previous`). Navigation links (sub-collections, author/tag facets) open as new catalog pages; search feeds are supported when the server provides a search link.
+4. Browse catalogs: feeds render as a grid of books with covers, titles and authors. When a catalog's start page only lists sections (Calibre's By Newest, By Title, By Authors, …), the first section opens straight away and the others are in the **Browse** dropdown at the top. Navigation links within a section (an author, a tag) open beneath it, and the back arrow returns up a level. A feed the server splits into pages loads its next page as you scroll near the end. Search is offered when the server provides a search link.
 5. Open a book's details to see its cover, metadata, and all available formats (EPUB, PDF, MOBI, …). Each format link can be downloaded. To grab several books at once, tap the select icon in the catalog's top bar, tick the books you want (or **Select all**), then tap **Download**.
 6. A download popup opens over the current page immediately. A large selection takes a moment to queue, so it shows a "Preparing N downloads" indicator first — **Cancel all** works during that phase too. It then shows overall progress plus a row per book that can be canceled individually (or retried if it fails). Dismissing the popup leaves the downloads running. Finished books are imported into the local library.
 

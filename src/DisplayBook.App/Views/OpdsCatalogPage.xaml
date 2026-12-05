@@ -113,6 +113,18 @@
                              SemanticProperties.Description="Back to servers"
                              ToolTipProperties.Text="Back to servers"
                              AutomationId="CatalogBackButton" />
+                <!-- The catalog's sections (By Newest, By Title...) when its start page only lists them. -->
+                <Picker Grid.Column="1"
+                        Title="Browse"
+                        ItemsSource="{Binding Sections}"
+                        ItemDisplayBinding="{Binding Title, x:DataType=vm:CatalogSection}"
+                        SelectedItem="{Binding SelectedSection, Mode=TwoWay}"
+                        IsVisible="{Binding HasSections}"
+                        HorizontalOptions="Start"
+                        VerticalOptions="Center"
+                        MinimumWidthRequest="200"
+                        SemanticProperties.Description="Catalog section"
+                        AutomationId="SectionPicker" />
                 <ImageButton Grid.Column="2"
                              Source="{AppThemeBinding Light=icon_checklist_light.png, Dark=icon_checklist_dark.png}"
                              Command="{Binding ToggleSelectionModeCommand}"
@@ -195,11 +207,17 @@
                                 HeightRequest="22"
                                 AutomationId="CatalogLoadingIndicator" />
         </VerticalStackLayout>
+        <!-- KeepScrollOffset: a page added as the list nears its end mustn't move the list. The default
+             (KeepItemsInView) scrolls back to the first item on every change on Windows, and its queued scroll
+             crashes the app when the page has closed before it runs (MAUI 11's ItemsViewHandler2). -->
         <CollectionView Grid.Row="1"
                         x:Name="EntriesCollection"
                         ItemsSource="{Binding Entries}"
                         ItemTemplate="{StaticResource EntryTemplateSelector}"
                         ItemSizingStrategy="MeasureAllItems"
+                        RemainingItemsThreshold="10"
+                        RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}"
+                        ItemsUpdatingScrollMode="KeepScrollOffset"
                         AutomationId="EntriesCollection">
                 <CollectionView.ItemsLayout>
                     <GridItemsLayout x:Name="EntriesLayout"
@@ -209,23 +227,15 @@
                                      VerticalItemSpacing="12" />
                 </CollectionView.ItemsLayout>
         </CollectionView>
-        <VerticalStackLayout Grid.Row="2" Spacing="8" Margin="0,8,0,0">
-            <Grid ColumnDefinitions="Auto,Auto" ColumnSpacing="8">
-                <Button Text="← Previous"
-                        Command="{Binding GoBackCommand}"
-                        IsEnabled="{Binding CanGoBack}"
-                        Background="Transparent"
-                        TextColor="{AppThemeBinding Light={StaticResource LibraryAccent}, Dark={StaticResource LibraryBackDark}}"
-                        AutomationId="PrevPageButton" />
-                <Button Grid.Column="1"
-                        Text="Next →"
-                        Command="{Binding GoForwardCommand}"
-                        IsEnabled="{Binding CanGoForward}"
-                        Background="Transparent"
-                        TextColor="{AppThemeBinding Light={StaticResource LibraryAccent}, Dark={StaticResource LibraryBackDark}}"
-                        AutomationId="NextPageButton" />
-            </Grid>
+        <VerticalStackLayout Grid.Row="2" Spacing="8">
+            <ActivityIndicator IsRunning="{Binding IsLoadingMore}"
+                               IsVisible="{Binding IsLoadingMore}"
+                               HorizontalOptions="Center"
+                               WidthRequest="22"
+                               HeightRequest="22"
+                               AutomationId="LoadingMoreIndicator" />
             <Label Text="{Binding StatusMessage}"
+                   IsVisible="{Binding StatusMessage, Converter={StaticResource StringNotNull}}"
                    FontSize="12"
                    LineBreakMode="WordWrap"
                    TextColor="{AppThemeBinding Light={StaticResource LibraryErrorLight}, Dark={StaticResource LibraryErrorDark}}"
