@@ -52,19 +52,23 @@ Both take the key base64-encoded. The value must be valid base64, or the app fai
 
 Google Books throttles keyless requests heavily, so add a key (see [Configuration and secrets](configuration.md#google-books-api-key)). Open Library is tried as well and needs no key.
 
+### A catalog says the server asks for a user name and password
+
+The server returned `401 Unauthorized`: it requires a sign-in, and none is saved for it or the saved one was refused. On the servers page, tap **Edit** beside the server and enter the user name and password set up on the server (for Calibre, a user under Preferences → Sharing over the net → User accounts). For a server that takes a token instead, enter its API key. See [OPDS and Calibre](opds.md#signing-in).
+
 ### OPDS discovery finds nothing on iOS or macOS
 
 Both platforms need permission to use the local network, and the app must declare the Bonjour service it looks for. Both are declared in `Info.plist` (`NSLocalNetworkUsageDescription`, `NSBonjourServices`). Check that the local-network prompt was accepted (on iOS: **Settings → Privacy & Security → Local Network**), and test on a physical device, because mDNS in the iOS Simulator is unreliable. Calibre's server is plain HTTP, which `NSAllowsLocalNetworking` in `Info.plist` allows for local-network hosts only. If discovery still fails, add the server by URL. See [OPDS and Calibre](opds.md).
 
 ## Tests
 
-### Device tests show a firewall prompt, or `dotnet test` waits forever
+### Device tests don't run, or report no results
 
-The test app reports results back over TCP port 16384. Allow it through the firewall on the first run. Always pass `-f` with a single target framework; see [Testing](testing.md#device-tests).
+Run them with the scripts in `tools/device-tests`, not `dotnet test`: the device-test project isn't a test project, so `dotnet test` skips it. Each script ends with XHarness's exit codes (for example 80 for an app crash and 94 for no results); see [Testing](testing.md#running-them). On Windows, each category's log, `results_<Category>.log` next to the results, names the last test that started.
 
 ### The device test app crashes
 
-Look in `%TEMP%\DisplayBook.DeviceTests.crash.log`. On Windows, an access violation in WinUI's `Microsoft.UI.Xaml.Controls.dll` is what LibraryPage's pull-to-refresh used to cause; see [Testing](testing.md#running-them). To find the native call that crashes, run the app under `cdb` (from WinDbg, `winget install Microsoft.WinDbg`): `cdb -G -c "sxe -c \"kn 60\" av; g" DisplayBook.DeviceTests.exe <folder>esults.xml <category index>`, with the folder holding the `devicetestcategories.txt` that a `-1` run writes.
+Look in `%TEMP%\DisplayBook.DeviceTests.crash.log`. On Windows, an access violation in WinUI's `Microsoft.UI.Xaml.Controls.dll` is what LibraryPage's pull-to-refresh used to cause; see [Testing](testing.md#running-them). To find the native call that crashes, run the app under `cdb` (from WinDbg, `winget install Microsoft.WinDbg`): `cdb -G -c "sxe -c \"kn 60\" av; g" DisplayBook.DeviceTests.exe <folder>\results.xml <category index>`, with the folder holding the `devicetestcategories.txt` that a `-1` run writes.
 
 ### Reader tests can't find a browser
 

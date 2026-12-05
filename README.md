@@ -26,12 +26,13 @@ DisplayBook is an EPUB reader for Windows, Android, iOS and macOS. Keep your boo
 ### Calibre and OPDS catalogs
 
 - Browse Calibre's content server, or any OPDS catalog, on your network. Servers are found automatically, or added by address.
+- Sign in to servers that require it, with a user name and password or an API key.
 - Download one book or a whole selection straight into your library, with progress, cancel and retry.
 
 ### Sync across devices (optional)
 
 - Sign in with an email and password, with optional two-factor authentication through an authenticator app.
-- Your reading position follows you: when another device has read further, DisplayBook offers to jump there, both when you open the book and when you come back to the app.
+- Your reading position follows you: when another device has read further, DisplayBook offers to jump there when you open the book, while you're reading it, and when you come back to the app.
 - Only reading positions are synced. Your books stay on your devices.
 
 ## Platforms

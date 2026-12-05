@@ -28,13 +28,13 @@ Only `AppShell.xaml` declares a `ShellContent` (the library). Every other page i
 
 ### Platform code
 
-Platform-specific code lives in files named by platform (`*.android.cs`, `*.windows.cs`, `*.ios.cs`, `*.maccatalyst.cs`, `*.macios.cs` for both Apple platforms), not in `#if` blocks. `Directory.Build.targets` removes each platform's files from the other platforms' builds.
+Platform-specific code lives in files named by platform (`*.android.cs`, `*.windows.cs`, `*.ios.cs`, `*.macios.cs` for both Apple platforms), not in `#if` blocks. `Directory.Build.targets` removes each platform's files from the other platforms' builds, and .NET MAUI does the same for the `Platforms/<platform>/` folders (where `*.maccatalyst.cs` files live). The exception is `ReaderWebViewHandler.apple.cs` in the reader library, shared by iOS and Mac Catalyst and wrapped in `#if IOS || MACCATALYST`.
 
 ### HTTP, JSON and logging
 
-- **Named HTTP clients.** Google Books, Open Library, OPDS servers and Firebase are named `HttpClient`s (`AddHttpClient(name)`), each wrapped in a hand-built singleton client. The typed `AddHttpClient<TInterface, TImpl>()` form isn't used, because it registers the client as transient and would lose singleton state such as cached auth tokens.
+- **Named HTTP clients.** Google Books, Open Library, OPDS servers and Firebase are named `HttpClient`s (`AddHttpClient(name)`), each wrapped in a hand-built singleton client. The typed `AddHttpClient<TInterface, TImpl>()` form registers the client as transient, which would lose singleton state such as cached auth tokens, so it's used only for `OpdsParserService`, which keeps no state between calls. The `opds` client also carries `OpdsAuthenticationHandler`, which signs requests in to the servers that need it (see [OPDS catalogs](#opds-catalogs)).
 - **Trim-safe JSON.** Responses are read with `JsonDocument`/`JsonElement`. Fixed shapes are serialized with source-generated `System.Text.Json` contexts (`OpdsJsonContext`, `AuthJsonContext`, `SyncJsonContext`, `ReaderJsonContext`). Nothing relies on reflection-based serialization, so the code stays trim- and AOT-safe.
-- **Generated logging.** Logging goes through source-generated `[LoggerMessage]` methods, in a nested `Log` class inside each class that logs.
+- **Generated logging.** New logging goes through source-generated `[LoggerMessage]` methods, in a nested `Log` class inside each class that logs. Some older classes (the OPDS, download centre and settings view models, the reader page, the sync services and Bonjour discovery) still call `ILogger` directly.
 
 ## The reader engine
 
@@ -151,7 +151,7 @@ The details page's **Update metadata** asks `BookMetadataService` for better met
 `Services/Opds` contains:
 
 - **`BonjourDiscoveryService`**: mDNS discovery of Calibre servers (`_calibre._tcp`).
-- **`OpdsParserService`**: an Atom OPDS 1.0 and 2.0 parser.
+- **`OpdsParserService`**: a parser for Atom OPDS 1.x feeds (what Calibre serves) and RDF/XML catalogs. OPDS 2.0's JSON format isn't supported.
 - **`OpdsServerRepository`**: saved server profiles, including each one's sign-in.
 - **`OpdsAuthenticationHandler`**: a `DelegatingHandler` on the `opds` `HttpClient` that signs feed, cover and download requests in to the servers that need it (Basic or Digest, with `HttpAuthentication`, or an API key as a bearer token). `OpdsCoverImages` loads a protected server's covers through that client.
 - **`OpdsCatalogCache`**: the feed cache.
