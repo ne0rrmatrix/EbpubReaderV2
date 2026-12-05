@@ -4,12 +4,9 @@ name: Device Tests
 # its own: XHarness starts the test app, whose headless runner writes xUnit results. Each job runs the same script a
 # developer runs (tools/device-tests, see docs/testing.md). Windows runs in build.yml, under coverage, through
 # tools/coverage.ps1.
+# Manual only (Actions tab > Device Tests > Run workflow): these platforms are tested locally, Android on Windows and
+# iOS and Mac Catalyst on a Mac, before pushing.
 on:
-  push:
-    branches:
-      - main
-  pull_request:
-    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       test-filter:
