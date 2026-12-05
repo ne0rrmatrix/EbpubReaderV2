@@ -4,10 +4,10 @@
 	device-test app. Signing.local.props is gitignored; only this template is tracked.
 
 	Unsigned, the Mac Catalyst test app can't use the keychain (error -34018), so the tests that check a
-	sign-in survives a restart fail. Signed with a development identity and a provisioning profile that
-	covers com.ahdf.displaybook.devicetests (exactly or by wildcard) and this Mac, it gets a keychain
-	access group (Platforms/MacCatalyst/Entitlements.Signed.plist). Leave either value empty to build
-	unsigned, as CI does.
+	sign-in survives a restart ([KeychainFact]) are skipped there. Signed with a development identity and
+	a provisioning profile that covers com.ahdf.displaybook.devicetests (exactly or by wildcard) and this
+	Mac, it gets a keychain access group (Platforms/MacCatalyst/Entitlements.Signed.plist) and runs them.
+	Leave either value empty to build unsigned, as CI does.
 
 	MacCatalystCodesignKey        the signing identity, as `security find-identity -v -p codesigning` shows it,
 	                              e.g. Apple Development: Jane Doe (ABCDE12345), or its SHA-1 hash when that

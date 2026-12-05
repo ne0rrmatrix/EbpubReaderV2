@@ -54,7 +54,7 @@ public class FirebaseAuthServiceTests : AppDataTest
 		Assert.Contains("reader@example.com", request.Body);
 	}
 
-	[Fact]
+	[KeychainFact]
 	public async Task SignIn_PersistsTheSessionAcrossARestart()
 	{
 		(FirebaseAuthService first, _) = await SignedInAsync();
@@ -78,7 +78,7 @@ public class FirebaseAuthServiceTests : AppDataTest
 		}
 	}
 
-	[Fact]
+	[KeychainFact]
 	public async Task TryGetValidIdToken_AfterRestart_RefreshesWithTheStoredToken()
 	{
 		(FirebaseAuthService first, _) = await SignedInAsync();
@@ -115,7 +115,7 @@ public class FirebaseAuthServiceTests : AppDataTest
 		Assert.Null(await SecureStorage.Default.GetAsync(refreshTokenKey));
 	}
 
-	[Fact]
+	[KeychainFact]
 	public async Task TryGetValidIdToken_Offline_StaysSignedIn()
 	{
 		(FirebaseAuthService first, _) = await SignedInAsync();

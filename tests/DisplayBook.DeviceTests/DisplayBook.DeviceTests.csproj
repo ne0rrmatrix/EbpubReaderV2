@@ -59,6 +59,8 @@
 		<CodesignKey>$(MacCatalystCodesignKey)</CodesignKey>
 		<CodesignProvision>$(MacCatalystCodesignProvision)</CodesignProvision>
 		<CodesignEntitlements>Platforms\MacCatalyst\Entitlements.Signed.plist</CodesignEntitlements>
+		<!-- Runs the [KeychainFact] tests, which are skipped on an unsigned Mac Catalyst build. -->
+		<DefineConstants>$(DefineConstants);MACCATALYST_KEYCHAIN</DefineConstants>
 	</PropertyGroup>
 
 	<Import Project="..\DisplayBook.DeviceTests.Runners\DisplayBook.DeviceTests.Runners.props" />
