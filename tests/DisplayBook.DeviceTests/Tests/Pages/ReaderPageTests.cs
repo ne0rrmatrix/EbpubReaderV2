@@ -168,6 +168,25 @@ public class ReaderPageTests : AppDataTest
 	}
 
 	[UIFact]
+	public async Task OpeningABook_WhenTheReaderDoesNotAnswer_ReloadsTheReaderAndOpensIt()
+	{
+		OpenReader first = await OpenAsync(await ImportBookAsync("First Book"));
+		BookSummary secondBook = await ImportBookAsync("Second Book");
+		int shellLoads = 0;
+		first.Reader.MessageReceived += (_, e) => shellLoads += e.Message.Type == "shellReady" ? 1 : 0;
+
+		// Stands in for a WebView that never answers, as Android's does once it has destroyed it: handing the next book
+		// to this shell blocks for longer than EpubReaderView waits, so it must give up, reload the shell and try again.
+		await first.Reader.FindByName<WebView>("ReaderWebView").EvaluateJavaScriptAsync(
+			"window.DisplayBookReader.loadPublication = () => { const end = Date.now() + 8000; while (Date.now() < end) { } }; 'stalled'");
+		first.Page.ApplyQueryAttributes(new Dictionary<string, object> { ["id"] = secondBook.Id });
+
+		OpenReader second = await WaitForReaderAsync(first.Page, secondBook);
+		Assert.Equal("Second Book", second.ViewModel.Book!.Title);
+		Assert.Equal(1, shellLoads);
+	}
+
+	[UIFact]
 	public async Task BridgeMessages_RaiseTheMatchingEvents()
 	{
 		OpenReader open = await OpenAsync(await ImportBookAsync());
