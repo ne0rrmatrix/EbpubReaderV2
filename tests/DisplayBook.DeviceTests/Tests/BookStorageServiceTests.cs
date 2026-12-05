@@ -3,6 +3,7 @@ using DisplayBook.DeviceTests.Support;
 
 namespace DisplayBook.DeviceTests.Tests;
 
+[Category(TestCategory.BookStorage)]
 public class BookStorageServiceTests : AppDataTest
 {
 	[Fact]

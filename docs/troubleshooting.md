@@ -14,7 +14,7 @@ If `aapt2` fails with `APT2098` in a deeply nested folder (a git worktree, for e
 
 ### iOS or Mac Catalyst build fails
 
-On Windows, these targets compile but can't be packaged or run; that needs a Mac with Xcode. On the Mac, check that Xcode's command-line tools are selected (`xcode-select -p`) and that the MAUI workload is installed (`dotnet workload list`).
+On Windows, these targets compile but can't be packaged or run; that needs a Mac with Xcode. On the Mac, check that the MAUI workload is installed (`dotnet workload list`) and that the active Xcode (`xcode-select -p`, `xcodebuild -version`) is the version the iOS workload was made for: the workload's pack folder names it, such as `Microsoft.iOS.Sdk.net11.0_27.2` under the .NET install's `packs` folder. Switch with `sudo xcode-select -s /Applications/<that Xcode>.app/Contents/Developer`. `tools/device-tests/apple.ps1` checks this before building and stops with exit code 3 on a mismatch.
 
 ### `dotnet` reports the wrong SDK, or none
 
@@ -64,7 +64,7 @@ The test app reports results back over TCP port 16384. Allow it through the fire
 
 ### The device test app crashes
 
-Look in `%TEMP%\DisplayBook.DeviceTests.crash.log`. Under the coverage profiler, the page tests intermittently hit a native access violation in WinUI, and `tools/coverage.ps1` retries for that; see [Testing](testing.md#coverage).
+Look in `%TEMP%\DisplayBook.DeviceTests.crash.log`. On Windows, an access violation in WinUI's `Microsoft.UI.Xaml.Controls.dll` is what LibraryPage's pull-to-refresh used to cause; see [Testing](testing.md#running-them). To find the native call that crashes, run the app under `cdb` (from WinDbg, `winget install Microsoft.WinDbg`): `cdb -G -c "sxe -c \"kn 60\" av; g" DisplayBook.DeviceTests.exe <folder>esults.xml <category index>`, with the folder holding the `devicetestcategories.txt` that a `-1` run writes.
 
 ### Reader tests can't find a browser
 

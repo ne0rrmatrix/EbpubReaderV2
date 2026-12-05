@@ -57,13 +57,15 @@ DisplayBook.slnx
 ├── tests
 │   ├── DisplayBook.Tests          Unit tests (no MAUI)
 │   ├── DisplayBook.DeviceTests    xUnit tests that run inside a MAUI app, including the real pages
+│   ├── DisplayBook.DeviceTests.Runners(.SourceGen)   dotnet/maui's device-test runner, copied via CommunityToolkit.Maui
 │   └── DisplayBook.ReaderTests    Playwright tests for the JavaScript reader
 ├── tools
 │   ├── coverage.ps1          Runs every test suite with coverage, as CI does
+│   ├── device-tests          Runs the device tests on Windows, Android, iOS or Mac Catalyst
 │   ├── sonar-precheck.ps1    Lists the C# and PowerShell issues SonarQube Cloud would report on a pull request
 │   └── DictionaryBuilder     Builds the reader's offline dictionary database
 ├── docs                      This documentation
-└── .github/workflows         CI: build, tests, coverage and SonarQube Cloud analysis
+└── .github/workflows         CI: build, tests, coverage and SonarQube Cloud analysis; device tests on Android, iOS and Mac Catalyst (run by hand)
 ```
 
 The repository root also holds the shared build settings (`Directory.Build.props`, `Directory.Build.targets`, `.editorconfig`, `global.json`) and the Firebase CLI project files (`firebase.json`, `.firebaserc`, `firestore.rules`, `firestore.indexes.json`).

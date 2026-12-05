@@ -4,6 +4,7 @@ using DisplayBook.App.Views;
 
 namespace DisplayBook.DeviceTests.Tests;
 
+[Category(TestCategory.ValueConverters)]
 public class ValueConvertersTests
 {
 	static readonly CultureInfo invariant = CultureInfo.InvariantCulture;

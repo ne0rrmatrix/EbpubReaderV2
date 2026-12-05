@@ -4,6 +4,7 @@ using DisplayBook.DeviceTests.Support;
 
 namespace DisplayBook.DeviceTests.Tests;
 
+[Category(TestCategory.OpdsCatalogCache)]
 public sealed partial class OpdsCatalogCacheTests : AppDataTest, IDisposable
 {
 	const string feedUrl = "http://calibre.local:8080/opds/navcatalog/4f";

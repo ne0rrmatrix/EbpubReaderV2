@@ -14,6 +14,7 @@ namespace DisplayBook.DeviceTests.Tests;
 /// The OPDS download queue on its own: a fresh queue per test, a scripted HTTP handler and a fake
 /// importer, covering resume (Range/206/416), pause/resume/cancel mid-transfer, concurrency and batches.
 /// </summary>
+[Category(TestCategory.DownloadQueue)]
 public sealed partial class DownloadQueueServiceTests : AppDataTest, IDisposable
 {
 	static readonly byte[] book = [.. Enumerable.Range(0, 200_000).Select(index => (byte)(index % 251))];

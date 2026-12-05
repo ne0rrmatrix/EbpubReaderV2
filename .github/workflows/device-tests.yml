@@ -1,0 +1,137 @@
+name: Device Tests
+
+# The device tests (tests/DisplayBook.DeviceTests) on Android, iOS and Mac Catalyst, the way CommunityToolkit.Maui runs
+# its own: XHarness starts the test app, whose headless runner writes xUnit results. Each job runs the same script a
+# developer runs (tools/device-tests, see docs/testing.md). Windows runs in build.yml, under coverage, through
+# tools/coverage.ps1.
+# Manual only (Actions tab > Device Tests > Run workflow): these platforms are tested locally, Android on Windows and
+# iOS and Mac Catalyst on a Mac, before pushing.
+on:
+  workflow_dispatch:
+    inputs:
+      test-filter:
+        description: 'TestFilter: Category=<name> or SkipCategories=<name>,<name> (empty runs every test)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: device-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  TEST_FILTER: ${{ inputs.test-filter }}
+
+jobs:
+  android:
+    name: Device Tests (Android API 36)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: 'microsoft'
+          java-version: '21'
+
+      # Directory.Build.targets leaves out the iOS and Mac Catalyst target frameworks on Linux, so only Android is needed.
+      - name: Install the .NET MAUI Android workload
+        run: dotnet workload install maui-android
+
+      - name: Restore .NET tools
+        run: dotnet tool restore
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm --settle
+          # Without a usable /dev/kvm the emulator runs without hardware acceleration, far too slowly.
+          if ! { test -r /dev/kvm && test -w /dev/kvm; }; then
+            echo '::error::/dev/kvm is not usable, so the Android emulator cannot use hardware acceleration.'
+            exit 1
+          fi
+
+      # Built before the emulator starts, so the emulator only runs for the tests.
+      - name: Build the device-test app
+        run: dotnet build tests/DisplayBook.DeviceTests/DisplayBook.DeviceTests.csproj -f net11.0-android -c Debug -p:EmbedAssembliesIntoApk=true
+
+      - name: Run the device tests
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          cores: 4
+          ram-size: 4096M
+          disk-size: 6000M
+          force-avd-creation: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: pwsh ./tools/device-tests/android.ps1 -NoBuild -DeviceId emulator-5554
+
+      - name: Upload device test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-tests-android
+          path: artifacts/device-tests/
+          if-no-files-found: ignore
+
+  apple:
+    name: Device Tests (${{ matrix.name }})
+    # GitHub's macOS image with Xcode 27: the .NET 11 iOS and Mac Catalyst workloads build only with the
+    # Xcode version they were made for.
+    runs-on: xcode-27
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ios
+            name: iOS Simulator
+          - platform: maccatalyst
+            name: Mac Catalyst
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Select Xcode 27.2
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '27.2'
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # The whole MAUI workload: on macOS the projects also target Android, and restore covers every target
+      # framework, so maui-ios or maui-maccatalyst alone fails with NETSDK1147.
+      - name: Install the .NET MAUI workload
+        run: dotnet workload install maui
+
+      - name: Restore .NET tools
+        run: dotnet tool restore
+
+      - name: Run the device tests
+        run: pwsh ./tools/device-tests/apple.ps1 -Platform ${{ matrix.platform }}
+
+      - name: Upload device test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: device-tests-${{ matrix.platform }}
+          path: artifacts/device-tests/
+          if-no-files-found: ignore

@@ -9,6 +9,7 @@ namespace DisplayBook.DeviceTests.Tests.Pages;
 /// The settings page with the real FirebaseAuthService against <see cref="FakeFirebase"/>:
 /// sign-in/up/out, the two-factor sign-in step, email verification and authenticator enrollment.
 /// </summary>
+[Category(TestCategory.SettingsPage)]
 public class SettingsPageTests : AppDataTest
 {
 	static async Task<SettingsViewModel> OpenSettingsAsync()

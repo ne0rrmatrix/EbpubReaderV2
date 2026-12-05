@@ -4,16 +4,18 @@ using DisplayBook.App.Views;
 namespace DisplayBook.DeviceTests.Support;
 
 /// <summary>
-/// Hosts DisplayBook.App's real <see cref="AppShell"/> in a second window of the test app, so
-/// pages are created through the app's own DI registrations and Shell routes, and view models'
-/// <c>Shell.Current</c> calls reach it (it is the only window whose page is a Shell). The window
-/// stays open for the whole run; <see cref="ResetNavigationAsync"/> returns it to the library.
+/// Hosts DisplayBook.App's real <see cref="AppShell"/> in a .NET MAUI window, so pages are created
+/// through the app's own DI registrations and Shell routes, and view models' <c>Shell.Current</c>
+/// calls reach it (it is the only window whose page is a Shell). Where the window comes from depends
+/// on the platform (the TestApp.*.cs partials): a second window on Windows, the test activity's own
+/// window on Android, a window of its own in the runner's scene on iOS and Mac Catalyst. The window
+/// stays for the whole run; <see cref="ResetNavigationAsync"/> returns it to the library.
 /// Call everything here on the UI thread ([UIFact]).
 /// </summary>
-static class TestApp
+static partial class TestApp
 {
 	static Window? shellWindow;
-	static bool resourcesLoaded;
+	static Application? resourcesLoadedInto;
 
 	public static IServiceProvider Services => IPlatformApplication.Current!.Services;
 
@@ -27,19 +29,20 @@ static class TestApp
 	/// </summary>
 	public static void EnsureAppResources()
 	{
-		if (resourcesLoaded)
+		Application application = Application.Current!;
+		if (resourcesLoadedInto == application)
 		{
 			return;
 		}
 
 		ResourceDictionary colors = [];
 		Copy(new AppColors(), colors);
-		Application.Current!.Resources.MergedDictionaries.Add(colors);
+		application.Resources.MergedDictionaries.Add(colors);
 
 		ResourceDictionary styles = [];
 		Copy(new AppStyles(), styles);
-		Application.Current.Resources.MergedDictionaries.Add(styles);
-		resourcesLoaded = true;
+		application.Resources.MergedDictionaries.Add(styles);
+		resourcesLoadedInto = application;
 
 		static void Copy(ResourceDictionary source, ResourceDictionary target)
 		{
@@ -62,21 +65,29 @@ static class TestApp
 		}
 	}
 
-	/// <summary>The app shell, opened in its own window on first use and showing the library.</summary>
+	/// <summary>The app shell, shown in a window on first use and showing the library.</summary>
 	public static async Task<Shell> GetShellAsync()
 	{
-		EnsureAppResources();
 		if (shellWindow?.Page is Shell existing)
 		{
 			return existing;
 		}
 
+		// In this order: the shell's XAML resolves StaticResource against Application.Current as it
+		// loads, and on iOS and Mac Catalyst the window's application is a new one.
+		PrepareShellApplication();
+		EnsureAppResources();
 		AppShell shell = new();
-		shellWindow = new Window(shell) { Title = "DisplayBook (device tests)" };
-		Application.Current!.OpenWindow(shellWindow);
+		shellWindow = ShowInWindow(shell);
 		await Wait.UntilAsync(() => shell.CurrentPage is LibraryPage { IsLoaded: true }, "the library page to load in the app shell");
 		return shell;
 	}
+
+	/// <summary>Makes <see cref="Application.Current"/> the application whose window will show the shell.</summary>
+	static partial void PrepareShellApplication();
+
+	/// <summary>Shows the shell in a .NET MAUI window of <see cref="Application.Current"/> and returns that window.</summary>
+	private static partial Window ShowInWindow(Shell shell);
 
 	/// <summary>Pops back to the library and closes anything modal.</summary>
 	public static async Task ResetNavigationAsync()
@@ -123,14 +134,22 @@ static class Wait
 	/// Fails the test (TimeoutException) if it never does.
 	/// </summary>
 	[AssertionMethod]
-	public static async Task UntilAsync(Func<bool> condition, string what, TimeSpan? timeout = null)
+	public static Task UntilAsync(Func<bool> condition, string what, TimeSpan? timeout = null) =>
+		UntilAsync(condition, () => what, timeout);
+
+	/// <summary>
+	/// As <see cref="UntilAsync(Func{bool}, string, TimeSpan?)"/>, with the description built when the wait
+	/// times out, so it can say what the state was then.
+	/// </summary>
+	[AssertionMethod]
+	public static async Task UntilAsync(Func<bool> condition, Func<string> what, TimeSpan? timeout = null)
 	{
 		DateTime deadline = DateTime.UtcNow + (timeout ?? DefaultTimeout);
 		while (!condition())
 		{
 			if (DateTime.UtcNow > deadline)
 			{
-				throw new TimeoutException($"Timed out waiting for {what}.");
+				throw new TimeoutException($"Timed out waiting for {what()}.");
 			}
 
 			await Task.Delay(50);

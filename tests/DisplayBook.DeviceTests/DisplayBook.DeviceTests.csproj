@@ -2,10 +2,9 @@
 
 	<!-- Device tests: a MAUI app that runs xUnit tests on the device itself, so code that calls MAUI
 	     platform APIs (FileSystem, SecureStorage, Preferences) runs against the real implementations
-	     instead of being left out of DisplayBook.Tests. Modelled on CommunityToolkit.Maui's
-	     device-test project (CommunityToolkit/Maui#3344), using the DeviceRunners packages
-	     (the public NuGet form of dotnet/maui's device-test runner) rather than vendoring that runner.
-	     See docs/testing.md. -->
+	     instead of being left out of DisplayBook.Tests. Built the way CommunityToolkit.Maui's device
+	     tests are: dotnet/maui's device-test runner, copied into ../DisplayBook.DeviceTests.Runners,
+	     with XHarness starting the app on each platform (tools/device-tests). See docs/testing.md. -->
 
 	<PropertyGroup>
 		<TargetFrameworks>$(NetVersion)-ios;$(NetVersion)-android;$(NetVersion)-maccatalyst</TargetFrameworks>
@@ -17,14 +16,16 @@
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<EnablePreviewFeatures>true</EnablePreviewFeatures>
 		<IsPackable>false</IsPackable>
-		<!-- An Exe that isn't an IsTestProject, so SonarQube Cloud has to be told this is test code. -->
+		<!-- Not a `dotnet test` project: XHarness (tools/device-tests) runs it on devices, so
+		     `dotnet test` on the solution leaves it out. SonarQube Cloud still has to be told it is test code. -->
+		<IsTestProject>false</IsTestProject>
 		<SonarQubeTestProject>true</SonarQubeTestProject>
-		<!-- The MAUI app supplies its own entry points; dotnet test reaches it through
-		     DeviceRunners.Testing.Targets, not Microsoft.Testing.Platform. -->
-		<GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
-		<!-- Seconds without a test result before dotnet test treats the app as crashed. The page tests
-		     wait up to a minute for a cold WebView to open a book, so the default of 30 is too short. -->
-		<DeviceRunnersDataTimeout>300</DeviceRunnersDataTimeout>
+		<!-- As CommunityToolkit.Maui: two Android RIDs, so the APK runs on arm64 (Apple silicon) and
+		     x86_64 (Windows, Linux CI) emulators. -->
+		<RuntimeIdentifiers Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">android-arm64;android-x64</RuntimeIdentifiers>
+		<!-- The runner's source generator writes the platform entry points, except the Android launcher:
+		     DisplayBook.App's own MainActivity stays it (see the Android Compile items below). -->
+		<DefineConstants>$(DefineConstants);SKIP_VISUAL_RUNNER_ACTIVITY_GENERATION</DefineConstants>
 		<!-- CsWinRT1032 (new with .NET 11's CsWinRT): a collection expression typed as a read-only
 		     interface has no concrete type that WinRT can marshal under trimming/AOT. The test fakes
 		     and test data never cross into WinRT and this app is never trimmed or AOT-published; the
@@ -37,7 +38,7 @@
 		<ApplicationId>com.ahdf.displaybook.devicetests</ApplicationId>
 		<ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
 		<ApplicationVersion>1</ApplicationVersion>
-		<!-- Unpackaged like DisplayBook.App, so dotnet test launches the built .exe directly. -->
+		<!-- Unpackaged like DisplayBook.App, so tools/device-tests/windows.ps1 starts the built .exe directly. -->
 		<WindowsPackageType>None</WindowsPackageType>
 		<!-- Bundle the Windows App SDK runtime so the app also runs on machines without it installed
 		     (the GitHub-hosted runner in .github/workflows/build.yml). -->
@@ -50,8 +51,24 @@
 		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.19041.0</TargetPlatformMinVersion>
 	</PropertyGroup>
 
+	<!-- Mac Catalyst signing, opt-in from the gitignored Signing.local.props (see Signing.local.props.example):
+	     signed, the test app gets a keychain access group, which SecureStorage needs on Mac Catalyst. -->
+	<Import Project="Signing.local.props" Condition="Exists('Signing.local.props')" />
+	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(MacCatalystCodesignKey)' != '' and '$(MacCatalystCodesignProvision)' != ''">
+		<EnableCodeSigning>true</EnableCodeSigning>
+		<CodesignKey>$(MacCatalystCodesignKey)</CodesignKey>
+		<CodesignProvision>$(MacCatalystCodesignProvision)</CodesignProvision>
+		<CodesignEntitlements>Platforms\MacCatalyst\Entitlements.Signed.plist</CodesignEntitlements>
+		<!-- Runs the [KeychainFact] tests, which are skipped on an unsigned Mac Catalyst build. -->
+		<DefineConstants>$(DefineConstants);MACCATALYST_KEYCHAIN</DefineConstants>
+	</PropertyGroup>
+
+	<Import Project="..\DisplayBook.DeviceTests.Runners\DisplayBook.DeviceTests.Runners.props" />
+
 	<ItemGroup>
 		<ProjectReference Include="..\..\src\DisplayBook.Viewer\DisplayBook.Viewer.csproj" />
+		<ProjectReference Include="..\DisplayBook.DeviceTests.Runners\DisplayBook.DeviceTests.Runners.csproj" />
+		<ProjectReference Include="..\DisplayBook.DeviceTests.Runners.SourceGen\DisplayBook.DeviceTests.Runners.SourceGen.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -67,13 +84,8 @@
 		<PackageReference Include="Microsoft.Extensions.Http" Version="11.0.0" />
 		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
 		<PackageReference Include="Zeroconf" Version="3.7.16" />
+		<!-- Direct reference so the xUnit analyzers run on the tests (the runner project brings the rest of xUnit). -->
 		<PackageReference Include="xunit" Version="2.9.3" />
-		<PackageReference Include="xunit.runner.utility" Version="2.9.3" />
-		<PackageReference Include="DeviceRunners.VisualRunners.Maui" Version="0.1.0-preview.12" />
-		<PackageReference Include="DeviceRunners.VisualRunners.Xunit" Version="0.1.0-preview.12" />
-		<PackageReference Include="DeviceRunners.UITesting.Maui" Version="0.1.0-preview.12" />
-		<PackageReference Include="DeviceRunners.UITesting.Xunit" Version="0.1.0-preview.12" />
-		<PackageReference Include="DeviceRunners.Testing.Targets" Version="0.1.0-preview.12" PrivateAssets="all" />
 	</ItemGroup>
 
 	<PropertyGroup>
@@ -113,5 +125,9 @@
 	<ItemGroup>
 		<TrimmerRootAssembly Include="$(AssemblyName)" RootMode="all" />
 	</ItemGroup>
+
+	<!-- After the MauiSplashScreen item: hands RootNamespace, ApplicationId and the splash screen to the
+	     runner's source generator. -->
+	<Import Project="..\DisplayBook.DeviceTests.Runners\DisplayBook.DeviceTests.Runners.targets" />
 
 </Project>

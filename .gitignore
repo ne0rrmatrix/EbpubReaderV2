@@ -376,6 +376,8 @@ src/DisplayBook.App/Secrets.local.props
 # Android signing keystores: locally next to Secrets.local.props, in CI decoded from a secret.
 *.keystore
 *.jks
+# Local Mac Catalyst signing for the device-test app (see Signing.local.props.example).
+tests/DisplayBook.DeviceTests/Signing.local.props
 
 # Stray plaintext key file from an earlier, unused MauiAsset-based approach — no code
 # reads this anymore, but keep it out of git in case it lingers on a machine.

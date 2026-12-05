@@ -11,7 +11,7 @@ The library opens when the app starts.
 - **Add EPUB** picks an `.epub` file to add.
 - **Add folder** imports every EPUB in a folder and its subfolders. A folder holding an unpacked EPUB (an extracted book) is zipped up and imported as one book. While a folder is importing, a progress bar shows how far it has got, and **Cancel** stops it; books already added stay.
 - A book that is already in the library is skipped, even under another file name: books are compared by content.
-- **Search** filters by title or author, and the sort menu orders the library by **Recently added**, **Recently opened**, **Title (A–Z)** or **Author (A–Z)**. Pull down to refresh.
+- **Search** filters by title or author, and the sort menu orders the library by **Recently added**, **Recently opened**, **Title (A–Z)** or **Author (A–Z)**.
 - **Select books** turns on selection. Tap books to select them (or **Select all**), then **Delete** to remove them and their files, or **Cancel** to leave selection.
 
 Imported books are copied into the app's own storage, so you can move or delete the original files afterwards.

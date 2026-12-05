@@ -11,6 +11,7 @@ namespace DisplayBook.DeviceTests.Tests;
 /// a session has to survive an app restart, and signing out or a rejected refresh has to clear it.
 /// HTTP is stubbed; the secure storage is the platform's real one, scoped to this test app.
 /// </summary>
+[Category(TestCategory.FirebaseAuth)]
 public class FirebaseAuthServiceTests : AppDataTest
 {
 	// The secure-storage key the refresh token is persisted under. Renaming it signs every
@@ -53,7 +54,7 @@ public class FirebaseAuthServiceTests : AppDataTest
 		Assert.Contains("reader@example.com", request.Body);
 	}
 
-	[Fact]
+	[KeychainFact]
 	public async Task SignIn_PersistsTheSessionAcrossARestart()
 	{
 		(FirebaseAuthService first, _) = await SignedInAsync();
@@ -77,7 +78,7 @@ public class FirebaseAuthServiceTests : AppDataTest
 		}
 	}
 
-	[Fact]
+	[KeychainFact]
 	public async Task TryGetValidIdToken_AfterRestart_RefreshesWithTheStoredToken()
 	{
 		(FirebaseAuthService first, _) = await SignedInAsync();
@@ -114,7 +115,7 @@ public class FirebaseAuthServiceTests : AppDataTest
 		Assert.Null(await SecureStorage.Default.GetAsync(refreshTokenKey));
 	}
 
-	[Fact]
+	[KeychainFact]
 	public async Task TryGetValidIdToken_Offline_StaysSignedIn()
 	{
 		(FirebaseAuthService first, _) = await SignedInAsync();

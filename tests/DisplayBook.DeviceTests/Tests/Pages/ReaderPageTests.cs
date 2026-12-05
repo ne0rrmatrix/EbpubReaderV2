@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using DisplayBook.App.Interfaces;
 using DisplayBook.App.Models;
@@ -5,6 +6,7 @@ using DisplayBook.App.Services;
 using DisplayBook.App.ViewModels;
 using DisplayBook.App.Views;
 using DisplayBook.DeviceTests.Support;
+using DisplayBook.Viewer.Bridge;
 using DisplayBook.Viewer.Controls;
 using DisplayBook.Viewer.Models;
 
@@ -16,6 +18,7 @@ namespace DisplayBook.DeviceTests.Tests.Pages;
 /// JavaScript exactly the way the reader sends them, by navigating to displaybook://bridge.
 /// Synced reading positions come from the fake Firebase server.
 /// </summary>
+[Category(TestCategory.ReaderPage)]
 public class ReaderPageTests : AppDataTest
 {
 	static readonly TimeSpan readerTimeout = TimeSpan.FromSeconds(60);
@@ -59,11 +62,50 @@ public class ReaderPageTests : AppDataTest
 		}
 
 		await Wait.UntilAsync(() => !string.IsNullOrEmpty(viewModel.Locator.ResourceHref), "the reader to report its position", readerTimeout);
+		await WaitForQuietBridgeAsync(reader);
 		return new OpenReader(page, reader, viewModel, book);
 	}
 
-	static Task SendBridgeMessageAsync(EpubReaderView reader, string type, string payloadJson = "{}") =>
-		NavigateBridgeAsync(reader, $"'?message=' + encodeURIComponent(JSON.stringify({{ type: '{type}', payload: {payloadJson} }}))");
+	/// <summary>
+	/// Waits until the reader has sent no bridge message for a moment. Just after a book opens, EpubText.js can still
+	/// send a few (such as a repeated locationChanged), and a test's own bridge navigation sent then can be replaced by
+	/// one of them and lost.
+	/// </summary>
+	static async Task WaitForQuietBridgeAsync(EpubReaderView reader)
+	{
+		TimeSpan quietFor = TimeSpan.FromMilliseconds(500);
+		Stopwatch sinceLastMessage = Stopwatch.StartNew();
+		void OnMessageReceived(object? sender, ReaderMessageEventArgs e) => sinceLastMessage.Restart();
+		reader.MessageReceived += OnMessageReceived;
+		try
+		{
+			await Wait.UntilAsync(() => sinceLastMessage.Elapsed >= quietFor, "the reader's bridge messages to settle", readerTimeout);
+		}
+		finally
+		{
+			reader.MessageReceived -= OnMessageReceived;
+		}
+	}
+
+	/// <summary>
+	/// Sends a bridge message as EpubText.js's notifyNative does, and waits for the reader to receive it. A bridge
+	/// navigation started while the previous one is still pending replaces it, so messages go one at a time.
+	/// </summary>
+	static async Task SendBridgeMessageAsync(EpubReaderView reader, string type, string payloadJson = "{}")
+	{
+		bool received = false;
+		void OnMessageReceived(object? sender, ReaderMessageEventArgs e) => received |= e.Message.Type == type;
+		reader.MessageReceived += OnMessageReceived;
+		try
+		{
+			await NavigateBridgeAsync(reader, $"'?message=' + encodeURIComponent(JSON.stringify({{ type: '{type}', payload: {payloadJson} }}))");
+			await Wait.UntilAsync(() => received, $"the reader to receive the {type} bridge message");
+		}
+		finally
+		{
+			reader.MessageReceived -= OnMessageReceived;
+		}
+	}
 
 	static async Task NavigateBridgeAsync(EpubReaderView reader, string queryExpression) =>
 		await reader.FindByName<WebView>("ReaderWebView").EvaluateJavaScriptAsync($"window.location.href = 'displaybook://bridge' + {queryExpression}; 'sent'");
@@ -149,9 +191,31 @@ public class ReaderPageTests : AppDataTest
 	}
 
 	[UIFact]
+	public async Task OpeningABook_WhenTheReaderDoesNotAnswer_ReloadsTheReaderAndOpensIt()
+	{
+		OpenReader first = await OpenAsync(await ImportBookAsync("First Book"));
+		BookSummary secondBook = await ImportBookAsync("Second Book");
+		int shellLoads = 0;
+		first.Reader.MessageReceived += (_, e) => shellLoads += e.Message.Type == "shellReady" ? 1 : 0;
+
+		// Stands in for a WebView that never answers, as Android's does once it has destroyed it: handing the next book
+		// to this shell blocks for longer than EpubReaderView waits, so it must give up, reload the shell and try again.
+		await first.Reader.FindByName<WebView>("ReaderWebView").EvaluateJavaScriptAsync(
+			"window.DisplayBookReader.loadPublication = () => { const end = Date.now() + 8000; while (Date.now() < end) { } }; 'stalled'");
+		first.Page.ApplyQueryAttributes(new Dictionary<string, object> { ["id"] = secondBook.Id });
+
+		OpenReader second = await WaitForReaderAsync(first.Page, secondBook);
+		Assert.Equal("Second Book", second.ViewModel.Book!.Title);
+		Assert.Equal(1, shellLoads);
+	}
+
+	[UIFact]
 	public async Task BridgeMessages_RaiseTheMatchingEvents()
 	{
 		OpenReader open = await OpenAsync(await ImportBookAsync());
+		// The reader also reports its own theme whenever it restyles (on Android when the safe-area
+		// insets settle after the book opens), so the test sends a theme name the reader never uses.
+		const string sentTheme = "device-test-theme";
 		List<string> themes = [];
 		List<bool> chrome = [];
 		List<string> errors = [];
@@ -161,7 +225,7 @@ public class ReaderPageTests : AppDataTest
 		open.Reader.ReaderError += (_, error) => errors.Add(error);
 		open.Reader.SettingsRequested += (_, _) => settingsRequests++;
 
-		await SendBridgeMessageAsync(open.Reader, "themeChanged", "{ theme: 'night' }");
+		await SendBridgeMessageAsync(open.Reader, "themeChanged", "{ theme: '" + sentTheme + "' }");
 		await SendBridgeMessageAsync(open.Reader, "themeChanged", "{ theme: '' }");
 		await SendBridgeMessageAsync(open.Reader, "chromeVisibilityChanged", "{ visible: true }");
 		await SendBridgeMessageAsync(open.Reader, "chromeVisibilityChanged", "{ visible: 'yes' }");
@@ -170,11 +234,16 @@ public class ReaderPageTests : AppDataTest
 		await SendBridgeMessageAsync(open.Reader, "readerError", "{ message: '' }");
 		await SendBridgeMessageAsync(open.Reader, "openExternalLink", "{ url: 'ftp://example.invalid/book' }");
 		await SendBridgeMessageAsync(open.Reader, "somethingNew");
+		// These two never reach MessageReceived, only ReaderError, so wait for each error in turn.
 		await NavigateBridgeAsync(open.Reader, "'?message=' + encodeURIComponent('{ not json')");
+		await Wait.UntilAsync(() => errors.Count == 3, "the reader to reject the invalid JSON");
 		await NavigateBridgeAsync(open.Reader, "'?other=1'");
 
-		await Wait.UntilAsync(() => errors.Count == 4 && themes.Count == 1 && chrome.Count == 1 && settingsRequests == 1, "every bridge message to be handled");
-		Assert.Equal(["night"], themes);
+		await Wait.UntilAsync(
+			() => errors.Count == 4 && themes.Contains(sentTheme) && chrome.Count == 1 && settingsRequests == 1,
+			() => $"every bridge message to be handled (errors: [{string.Join(" | ", errors)}], themes: [{string.Join(", ", themes)}], chrome: {chrome.Count}, settings requests: {settingsRequests})");
+		Assert.Single(themes, theme => theme == sentTheme);
+		Assert.DoesNotContain(string.Empty, themes);
 		Assert.Equal([true], chrome);
 		Assert.Equal("Chapter failed to render.", errors[0]);
 		Assert.Equal("The reader could not open the publication.", errors[1]);

@@ -4,6 +4,7 @@ using DisplayBook.DeviceTests.Support;
 
 namespace DisplayBook.DeviceTests.Tests;
 
+[Category(TestCategory.OpdsServerRepository)]
 public sealed partial class OpdsServerRepositoryTests : AppDataTest, IDisposable
 {
 	static readonly string serversFile = Path.Combine(BookStorageService.ContentRoot, "Opds", "servers.json");

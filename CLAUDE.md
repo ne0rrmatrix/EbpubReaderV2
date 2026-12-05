@@ -29,9 +29,12 @@ dotnet test .\tests\DisplayBook.Tests\DisplayBook.Tests.csproj --filter "FullyQu
 dotnet test .\tests\DisplayBook.Tests\DisplayBook.Tests.csproj --filter "FullyQualifiedName~OpdsParserServiceTests.MethodName"
 ```
 
-Run device tests (xUnit inside a MAUI app, for code that calls MAUI APIs; always pass `-f`, see `docs/testing.md`):
+Run device tests (xUnit inside a MAUI app, for code that calls MAUI APIs; dotnet/maui's runner as CommunityToolkit.Maui vendors it, XHarness on Android/iOS/Mac Catalyst, see `docs/testing.md`). Not `dotnet test`:
 ```powershell
-dotnet test .\tests\DisplayBook.DeviceTests\DisplayBook.DeviceTests.csproj -f net11.0-windows10.0.19041.0
+.\tools\device-tests\windows.ps1                          # one test category per app process
+.\tools\device-tests\android.ps1                          # a booted emulator or one connected device
+pwsh tools/device-tests/apple.ps1 -Platform ios           # on a Mac (also -Platform maccatalyst)
+.\tools\device-tests\windows.ps1 -TestFilter 'Category=ReaderPage'   # one category (Support/TestCategory.cs)
 ```
 
 Run the reader's browser tests (Playwright/Chromium against `EpubText.js`; needs Node.js, see `docs/testing.md`):
@@ -109,7 +112,7 @@ Firebase Auth (Identity Toolkit) + Firestore, called **directly over REST via `H
 
 `tests/DisplayBook.Tests` does **not** reference `DisplayBook.App` (that would pull in MAUI). Instead its `.csproj` links specific source files directly via `<Compile Include="..\..\src\DisplayBook.App\...\Foo.cs" Link="..." />`. Pure logic you want covered (parsers, matchers, URL/naming normalizers, small services with no MAUI dependency) needs its `.cs` file added to that list explicitly, or it's invisible to the test project no matter how good the test is.
 
-Code that calls MAUI APIs (`FileSystem`, `SecureStorage`, `Preferences`, anything reached through `BookStorageService`) is tested in `tests/DisplayBook.DeviceTests` instead: a MAUI app that runs xUnit on the device via the DeviceRunners packages. It compiles in all of DisplayBook.App and hosts its pages in the real `AppShell`, with the network, file pickers, mDNS and dialogs replaced by fakes (see `docs/testing.md`). Its tests wipe the app's data folder and secure storage, which is safe only because its `ApplicationId` differs from `DisplayBook.App`'s (`AppDataSandbox` checks this) — keep it that way.
+Code that calls MAUI APIs (`FileSystem`, `SecureStorage`, `Preferences`, anything reached through `BookStorageService`) is tested in `tests/DisplayBook.DeviceTests` instead: a MAUI app that runs xUnit on the device with dotnet/maui's device-test runner, copied (via CommunityToolkit.Maui) into `tests/DisplayBook.DeviceTests.Runners` — its README lists the DisplayBook changes; keep them when updating it. Every test class needs exactly one `[Category(TestCategory.X)]` (`InfrastructureTests` enforces it). It compiles in all of DisplayBook.App and hosts its pages in the real `AppShell` (in a MAUI window per platform, `Support/TestApp.*.cs`), with the network, file pickers, mDNS and dialogs replaced by fakes (see `docs/testing.md`). Its tests wipe the app's data folder and secure storage, which is safe only because its `ApplicationId` differs from `DisplayBook.App`'s (`AppDataSandbox` checks this) — keep it that way.
 
 ## Google Play Console operations
 

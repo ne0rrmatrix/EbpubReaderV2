@@ -1,0 +1,7 @@
+# Copied from CommunityToolkit/Maui, which vendors it from dotnet/maui (see README.md). Treated as generated code so the
+# repository's style analyzers do not rewrite it, which keeps it diffable against the copies it comes from. Compiler
+# diagnostics still apply.
+# DisplayBook change: CommunityToolkit.Maui leaves its own three files (HeadlessRunner/windows/TestRunLog.cs,
+# TestApplicationDispatcher.cs, CoverageRecorder.cs) to its analyzers; here they are copied code like the rest.
+[*.cs]
+generated_code = true
