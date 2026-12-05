@@ -9,6 +9,15 @@ async function locationAfter(reader, action, predicate = () => true) {
     return matches().at(-1).payload;
 }
 
+/** How far, in pixels, the book is scrolled from the nearest page boundary: 0 when a whole page is on screen. */
+function pageOffset(reader) {
+    return reader.frame.locator("html").evaluate((root) => {
+        const left = root.ownerDocument.scrollingElement.scrollLeft;
+        const width = root.clientWidth;
+        return Math.round(Math.abs(left - Math.round(left / width) * width));
+    });
+}
+
 /** Pages through a chapter from its start, returning each page's reported position and its first character on screen. */
 async function readThroughChapter(reader, href) {
     let position = await locationAfter(reader, () => reader.call("setLocator", href, 0, -1),
@@ -254,6 +263,60 @@ test.describe("turning pages", () => {
         // Too short to count as a swipe.
         await swipe(300, 320);
         await expect(reader.location()).toHaveText(/Page 1 of/u);
+    });
+
+    // A page turns whole or not at all. A finger dragged slowly across the page used to be panned by the browser
+    // itself, which takes the touch over (the page never sees it lift) and stopped the book wherever the finger did,
+    // partway between two pages. The browser no longer pans the pages sideways; the drag turns the page instead.
+    test("a finger dragged slowly across the page turns it whole", async ({ reader }) => {
+        await reader.frame.locator("body").press("ArrowRight");
+        await expect(reader.location()).toHaveText(/Page 2 of/u);
+        const box = await reader.page.locator("#page").boundingBox();
+        const session = await reader.page.context().newCDPSession(reader.page);
+        const drag = (xDistance) => session.send("Input.synthesizeScrollGesture", {
+            x: Math.round(box.x + box.width / 2),
+            y: Math.round(box.y + box.height / 2),
+            xDistance,
+            yDistance: 0,
+            speed: 100,
+            gestureSourceType: "touch"
+        });
+
+        await drag(-150);
+        await expect(reader.location()).toHaveText(/Page 3 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
+
+        await drag(150);
+        await expect(reader.location()).toHaveText(/Page 2 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
+    });
+
+    test("the browser doesn't pan pages sideways, but scrolls a continuous book", async ({ reader }) => {
+        const touchAction = () => reader.frame.locator("html").evaluate((root) => getComputedStyle(root).touchAction);
+        expect(await touchAction()).toBe("pan-y pinch-zoom");
+
+        await reader.showChrome();
+        await reader.page.locator("#settings-toggle").click();
+        await reader.page.locator('select[name="paginationMode"]').selectOption("scroll");
+
+        await expect.poll(touchAction).toBe("auto");
+    });
+
+    // Two fingers on a touchpad scroll sideways: that turns a whole page, once per gesture.
+    test("a sideways touchpad scroll turns a whole page", async ({ reader }) => {
+        const box = await reader.page.locator("#page").boundingBox();
+        await reader.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+
+        for (let step = 0; step < 4; step++) {
+            await reader.page.mouse.wheel(30, 0);
+        }
+
+        await expect(reader.location()).toHaveText(/Page 2 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
+        await reader.page.waitForTimeout(400);
+        await reader.page.mouse.wheel(-120, 0);
+        await expect(reader.location()).toHaveText(/Page 1 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
     });
 
     test("the progress slider jumps through the book", async ({ reader }) => {

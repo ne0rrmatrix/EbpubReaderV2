@@ -22,8 +22,8 @@
                 <Border.GestureRecognizers>
                     <TapGestureRecognizer Command="{Binding OpenCommand}" />
                 </Border.GestureRecognizers>
-                <Grid RowDefinitions="180,Auto,Auto" RowSpacing="4">
-                    <Border Grid.Row="0"
+                <VerticalStackLayout Spacing="4">
+                    <Border HeightRequest="180"
                             Background="{AppThemeBinding Light={StaticResource LibraryCoverLight}, Dark={StaticResource LibraryCoverDark}}"
                             StrokeThickness="0"
                             StrokeShape="RoundRectangle 6"
@@ -51,19 +51,19 @@
                                       AutomationId="EntrySelectCheckBox" />
                         </Grid>
                     </Border>
-                    <Label Grid.Row="1"
+                    <Label
                            Text="{Binding Title}"
                            FontAttributes="Bold"
                            FontSize="12"
                            LineBreakMode="TailTruncation"
                            MaxLines="2" />
-                    <Label Grid.Row="2"
+                    <Label
                            Text="{Binding Subtitle}"
                            FontSize="10"
                            LineBreakMode="TailTruncation"
                            MaxLines="1"
                            TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}" />
-                </Grid>
+                </VerticalStackLayout>
             </Border>
         </DataTemplate>
 
