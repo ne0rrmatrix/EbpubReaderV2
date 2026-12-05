@@ -89,14 +89,17 @@ export class Reader {
         this.combined = combinedDocument();
     }
 
-    async open({ storedSettings } = {}) {
-        await this.page.exposeFunction("displayBookTestPostMessage", (message) => {
-            this.messages.push(JSON.parse(message));
-        });
-        await this.page.addInitScript(() => {
-            window.chrome ??= {};
-            window.chrome.webview = { postMessage: (message) => window.displayBookTestPostMessage(message) };
-        });
+    /** `channel: false` opens the shell with no message channel to the app, and doesn't wait for shellReady. */
+    async open({ storedSettings, channel = true } = {}) {
+        if (channel) {
+            await this.page.exposeFunction("displayBookTestPostMessage", (message) => {
+                this.messages.push(JSON.parse(message));
+            });
+            await this.page.addInitScript(() => {
+                window.chrome ??= {};
+                window.chrome.webview = { postMessage: (message) => window.displayBookTestPostMessage(message) };
+            });
+        }
         if (storedSettings !== undefined) {
             await this.page.addInitScript((value) => {
                 window.localStorage.setItem("displaybook.reader.settings.v1", value);
@@ -123,7 +126,9 @@ export class Reader {
         });
 
         await this.page.goto(shellUrl);
-        await this.waitForMessage("shellReady");
+        if (channel) {
+            await this.waitForMessage("shellReady");
+        }
         return this;
     }
 

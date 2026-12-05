@@ -9,6 +9,18 @@ test.describe("booting", () => {
         expect(await reader.call("isReaderAlive")).toBe(false);
     });
 
+    // With no channel to the app (a WebView the platform code didn't set one up on) the reader stops at once with a
+    // clear error, rather than running with nowhere to send what happens.
+    test("stops with a clear error when there's no message channel to the app", async ({ reader }) => {
+        const errors = [];
+        reader.page.on("pageerror", (error) => errors.push(error.message));
+
+        await reader.open({ channel: false });
+
+        await expect.poll(() => errors).toContain("The reader has no message channel to the app.");
+        expect(await reader.page.evaluate(() => typeof window.DisplayBookReader)).toBe("undefined");
+    });
+
     test("restores stored settings and ignores invalid ones", async ({ reader }) => {
         await reader.open({ storedSettings: JSON.stringify({ version: 1, settings: { theme: "night", fontSize: "120%", lineHeight: "1.8", columnMode: "two", fontFamily: "comic-sans" } }) });
 
