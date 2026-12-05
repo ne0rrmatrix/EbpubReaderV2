@@ -27,6 +27,13 @@ public static class MauiProgram
 
 #if MAUI_DEVFLOW
 		builder.AddMauiDevFlowAgent();
+
+		// The agent adds a handler to every HttpClient that reads each whole response so it can record it. The
+		// catalog client can't go through it: its feeds can be megabytes (Calibre's "By Newest" lists the whole
+		// library), and books download through it. The agent's read of a large response failed partway, it ignored
+		// the failure, and the app was left with a half-read response it couldn't read again ("The stream was
+		// already consumed"). Registered after the agent, so this runs after it has added its handler.
+		RemoveDevFlowHttpHandler(builder.Services.AddHttpClient(OpdsConstants.HttpClientName));
 #endif
 
 #if DEBUG
@@ -40,6 +47,20 @@ public static class MauiProgram
 
 		return builder.Build();
 	}
+
+#if MAUI_DEVFLOW
+	static void RemoveDevFlowHttpHandler(IHttpClientBuilder client) =>
+		client.ConfigureAdditionalHttpMessageHandlers(static (handlers, _) =>
+		{
+			for (int index = handlers.Count - 1; index >= 0; index--)
+			{
+				if (handlers[index].GetType().Name == "DevFlowHttpHandler")
+				{
+					handlers.RemoveAt(index);
+				}
+			}
+		});
+#endif
 
 	/// <summary>
 	/// Everything the app registers apart from the <see cref="App"/> itself and the
