@@ -47,13 +47,12 @@ public sealed partial class ReaderAssetHost : IReaderAssetHost
 	public async Task InitializeAsync(
 		WebView webView,
 		EpubArchive publicationSource,
-		Func<string, Task>? navigationHandler = null,
 		Func<string, Task>? bridgeMessageHandler = null,
 		Action<string>? dictionaryLookupRequested = null,
 		CancellationToken cancellationToken = default)
 	{
 		await EnsureShellAssetsLoadedAsync(cancellationToken);
-		await ConfigurePlatformWebViewAsync(webView, publicationSource, navigationHandler, bridgeMessageHandler, dictionaryLookupRequested, cancellationToken);
+		await ConfigurePlatformWebViewAsync(webView, publicationSource, bridgeMessageHandler, dictionaryLookupRequested, cancellationToken);
 	}
 
 	/// <summary>
@@ -150,7 +149,6 @@ public sealed partial class ReaderAssetHost : IReaderAssetHost
 	private static partial Task ConfigurePlatformWebViewAsync(
 		WebView webView,
 		EpubArchive publicationSource,
-		Func<string, Task>? navigationHandler,
 		Func<string, Task>? bridgeMessageHandler,
 		Action<string>? dictionaryLookupRequested,
 		CancellationToken cancellationToken);

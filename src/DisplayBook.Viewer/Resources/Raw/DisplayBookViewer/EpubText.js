@@ -13,8 +13,6 @@
      * }} */
     const readerWindow = window;
 
-    const query = new URLSearchParams(window.location.search);
-    const BRIDGE_URL = query.get("bridge") ?? "displaybook://bridge";
     const FRAME_STYLE_ID = "display-book-pagination-style";
     const VIRTUAL_COLUMN_CLASS = "display-book-virtual-column";
     const MIN_SWIPE_DISTANCE = 42;
@@ -395,26 +393,15 @@
     // displayBookBridge web message listener on Android (ReaderAssetHost.android.cs), and the
     // displayBook script message handler on iOS/Mac Catalyst (ReaderWebViewHandler.apple.cs).
     // Each one delivers every message, in order.
-    function findNativeChannel() {
-        return readerWindow.chrome?.webview
-            ?? readerWindow.webkit?.messageHandlers?.displayBook
-            ?? readerWindow.displayBookBridge
-            ?? null;
+    const nativeChannel = readerWindow.chrome?.webview
+        ?? readerWindow.webkit?.messageHandlers?.displayBook
+        ?? readerWindow.displayBookBridge;
+    if (!nativeChannel) {
+        throw new Error("The reader has no message channel to the app.");
     }
 
     function notifyNative(type, payload = {}) {
-        const message = JSON.stringify({ type, payload });
-        const channel = findNativeChannel();
-        if (channel) {
-            channel.postMessage(message);
-            return;
-        }
-
-        // Only without a channel (an Android WebView too old for web message listeners). A
-        // navigation started while another is pending replaces it, so messages sent close
-        // together can be lost, and one that starts while the book's frame is loading can stop
-        // that load. That is why the channels above come first.
-        window.location.href = `${BRIDGE_URL}?message=${encodeURIComponent(message)}`;
+        nativeChannel.postMessage(JSON.stringify({ type, payload }));
     }
 
     function getAbsoluteUrl(href, baseUrl) {

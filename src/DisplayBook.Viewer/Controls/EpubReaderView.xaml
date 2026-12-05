@@ -13,7 +13,6 @@
                               AutomationId="EpubReaderWebView"
                               HorizontalOptions="Fill"
                               VerticalOptions="Fill"
-                              Navigating="OnWebViewNavigating"
                               Navigated="OnWebViewNavigated" />
         <Grid x:Name="LoadingOverlay"
               BackgroundColor="Black"

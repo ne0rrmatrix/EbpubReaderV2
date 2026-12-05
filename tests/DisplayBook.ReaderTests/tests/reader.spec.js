@@ -110,8 +110,7 @@ test.describe("messages to the app", () => {
             .map((message) => message.payload.theme)).toEqual(["night", "sepia", "paper"]);
     });
 
-    // Sent as navigations, a message that started while the book's frame was loading could stop
-    // that load, and readerReady never came.
+    // The book's frame is loading while these are sent; they mustn't stop it.
     test("messages sent while a book loads don't stop it loading", async ({ reader }) => {
         await reader.open();
 
@@ -131,16 +130,6 @@ test.describe("messages to the app", () => {
         await reader.waitForMessage("readerReady");
         await expect(reader.page.locator("#book-title")).toHaveText("The Test Book");
         await expect.poll(() => reader.messages.filter((message) => message.type === "requestExit").length).toBe(sent);
-    });
-
-    test("without a message channel, messages are sent as bridge navigations", async ({ reader }) => {
-        await reader.open({ channel: false });
-        await reader.load();
-
-        await reader.page.locator("#reader-back").evaluate((button) => button.click());
-
-        await reader.waitForMessage("requestExit");
-        expect(reader.messages.map((message) => message.type)).toContain("shellReady");
     });
 });
 

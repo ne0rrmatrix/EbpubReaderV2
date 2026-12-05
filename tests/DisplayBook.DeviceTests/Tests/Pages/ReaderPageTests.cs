@@ -15,7 +15,7 @@ namespace DisplayBook.DeviceTests.Tests.Pages;
 /// <summary>
 /// The reader end to end: the real ReaderPage in the app shell, its EpubReaderView hosting the
 /// real WebView and JavaScript reader, and the bridge between them. Bridge messages are sent from
-/// JavaScript exactly the way the reader sends them, by navigating to displaybook://bridge.
+/// JavaScript exactly the way the reader sends them, posted to the WebView's message channel.
 /// Synced reading positions come from the fake Firebase server.
 /// </summary>
 [Category(TestCategory.ReaderPage)]
@@ -124,10 +124,6 @@ public class ReaderPageTests : AppDataTest
 		// Platforms disagree about whether a string result comes back quoted.
 		Assert.Contains("posted", result ?? string.Empty, StringComparison.Ordinal);
 	}
-
-	/// <summary>Sends a message the way EpubText.js does where the WebView has no message channel.</summary>
-	static async Task NavigateBridgeAsync(EpubReaderView reader, string queryExpression) =>
-		await reader.FindByName<WebView>("ReaderWebView").EvaluateJavaScriptAsync($"window.location.href = 'displaybook://bridge' + {queryExpression}; 'sent'");
 
 	static async Task<BookSummary?> SavedBookAsync(string bookId) =>
 		await TestApp.GetService<IBookCatalogService>().GetBookAsync(bookId);
@@ -244,7 +240,8 @@ public class ReaderPageTests : AppDataTest
 		open.Reader.ReaderError += (_, error) => errors.Add(error);
 		open.Reader.SettingsRequested += (_, _) => settingsRequests++;
 
-		// Back to back, as the reader sends them: every one must arrive, in order.
+		// Back to back, as the reader sends them: every one must arrive, in order, including the one after the two
+		// the reader rejects.
 		await PostBridgeMessagesAsync(
 			open.Reader,
 			BridgeMessage("themeChanged", "{ theme: '" + sentTheme + "' }"),
@@ -256,17 +253,12 @@ public class ReaderPageTests : AppDataTest
 			BridgeMessage("readerError", "{ message: '' }"),
 			BridgeMessage("openExternalLink", "{ url: 'ftp://example.invalid/book' }"),
 			BridgeMessage("somethingNew"),
-			"'{ not json'");
+			"'{ not json'",
+			"''",
+			BridgeMessage("chromeVisibilityChanged", "{ visible: false }"));
 		await Wait.UntilAsync(
-			() => errors.Count == 3 && themes.Contains(sentTheme) && chrome.Count == 1 && settingsRequests == 1,
+			() => errors.Count == 4 && themes.Contains(sentTheme) && chrome.Count == 2 && settingsRequests == 1,
 			() => $"every bridge message to be handled (errors: [{string.Join(" | ", errors)}], themes: [{string.Join(", ", themes)}], chrome: {chrome.Count}, settings requests: {settingsRequests})");
-
-		// Without a channel the reader navigates to the bridge instead, which still works. A navigation
-		// started while another is pending replaces it, so these go one at a time.
-		await NavigateBridgeAsync(open.Reader, "'?message=' + encodeURIComponent(" + BridgeMessage("chromeVisibilityChanged", "{ visible: false }") + ")");
-		await Wait.UntilAsync(() => chrome.Count == 2, "the reader to receive the chromeVisibilityChanged bridge navigation");
-		await NavigateBridgeAsync(open.Reader, "'?other=1'");
-		await Wait.UntilAsync(() => errors.Count == 4, "the reader to reject the bridge navigation with no message");
 
 		Assert.Single(themes, theme => theme == sentTheme);
 		Assert.DoesNotContain(string.Empty, themes);

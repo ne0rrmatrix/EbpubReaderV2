@@ -15,7 +15,6 @@ public sealed partial class ReaderAssetHost
 	private static partial Task ConfigurePlatformWebViewAsync(
 		Microsoft.Maui.Controls.WebView webView,
 		EpubArchive publicationSource,
-		Func<string, Task>? navigationHandler,
 		Func<string, Task>? bridgeMessageHandler,
 		Action<string>? dictionaryLookupRequested,
 		CancellationToken cancellationToken)
@@ -34,7 +33,7 @@ public sealed partial class ReaderAssetHost
 		WebViewAssetLoader assetLoader = assetLoaderBuilder.Build() ?? throw new InvalidOperationException("Android could not create the reader asset loader.");
 		WebSettings settings = nativeWebView.Settings ?? throw new InvalidOperationException("The Android reader WebView has no settings.");
 		settings.JavaScriptEnabled = true;
-		nativeWebView.SetWebViewClient(new ReaderAssetWebViewClient(assetLoader, navigationHandler));
+		nativeWebView.SetWebViewClient(new ReaderAssetWebViewClient(assetLoader));
 		cancellationToken.ThrowIfCancellationRequested();
 		return Task.CompletedTask;
 	}
@@ -42,15 +41,19 @@ public sealed partial class ReaderAssetHost
 	/// <summary>
 	/// Gives the reader its message channel. A web message listener only reaches pages loaded
 	/// after it's added, so this runs before the reader shell's first load (EpubReaderView
-	/// initializes the host before loading the shell). Where the WebView is too old to have
-	/// listeners, EpubText.js falls back to bridge navigations, which
-	/// <see cref="ReaderAssetWebViewClient"/> still handles.
+	/// initializes the host before loading the shell).
 	/// </summary>
 	static void AddBridgeMessageListener(DisplayBook.Viewer.Handlers.ReaderSelectionWebView nativeWebView)
 	{
-		if (nativeWebView.HasBridgeMessageListener || !WebViewFeature.IsFeatureSupported(WebViewFeature.WebMessageListener))
+		if (nativeWebView.HasBridgeMessageListener)
 		{
 			return;
+		}
+
+		// Any Android System WebView updated in the last few years has web message listeners.
+		if (!WebViewFeature.IsFeatureSupported(WebViewFeature.WebMessageListener))
+		{
+			throw new InvalidOperationException("This device's Android System WebView is too old for the reader. Update it from Google Play and try again.");
 		}
 
 		WebViewCompat.AddWebMessageListener(nativeWebView, bridgeObjectName, [bridgeOrigin], new BridgeMessageListener());
@@ -60,12 +63,12 @@ public sealed partial class ReaderAssetHost
 	private static partial Uri CreateViewerUri(string opfRelativePath)
 	{
 		string opf = CreateOpfQuery(opfRelativePath);
-		return new Uri($"{assetHost}DisplayBookViewer/index.html?opf={opf}&bridge=displaybook%3A%2F%2Fbridge", UriKind.Absolute);
+		return new Uri($"{assetHost}DisplayBookViewer/index.html?opf={opf}", UriKind.Absolute);
 	}
 
 	private static partial Uri CreateShellUri()
 	{
-		return new Uri($"{assetHost}DisplayBookViewer/index.html?bridge=displaybook%3A%2F%2Fbridge", UriKind.Absolute);
+		return new Uri($"{assetHost}DisplayBookViewer/index.html", UriKind.Absolute);
 	}
 
 	/// <summary>
@@ -109,82 +112,23 @@ public sealed partial class ReaderAssetHost
 			JavaScriptReplyProxy replyProxy)
 		{
 			// EpubReaderView's handler reports its own failures, so there's nothing to observe here.
-			if (view is DisplayBook.Viewer.Handlers.ReaderSelectionWebView { BridgeMessageHandler: { } messageHandler } &&
-				message.Data is { } data)
+			if (view is DisplayBook.Viewer.Handlers.ReaderSelectionWebView { BridgeMessageHandler: { } messageHandler })
 			{
-				_ = messageHandler(data);
+				_ = messageHandler(message.Data ?? string.Empty);
 			}
 		}
 	}
 
-	sealed class ReaderAssetWebViewClient(
-		AndroidX.WebKit.WebViewAssetLoader assetLoader,
-		Func<string, Task>? navigationHandler) : Android.Webkit.WebViewClient
+	/// <summary>
+	/// Serves the reader's requests from <see cref="InMemoryPathHandler"/>.
+	/// </summary>
+	sealed class ReaderAssetWebViewClient(AndroidX.WebKit.WebViewAssetLoader assetLoader) : Android.Webkit.WebViewClient
 	{
-		readonly Lock navigationQueueLock = new();
-		Task navigationQueue = Task.CompletedTask;
-
-		// The only overload Android calls from API 24 on (the app's minimum is 26). The string
-		// overload is obsolete in the .NET 11 Android bindings and is left to the base class.
-		public override bool ShouldOverrideUrlLoading(Android.Webkit.WebView? view, Android.Webkit.IWebResourceRequest? request)
-		{
-			return HandleNavigation(request?.Url?.ToString());
-		}
-
 		public override Android.Webkit.WebResourceResponse? ShouldInterceptRequest(
 			Android.Webkit.WebView? view,
 			Android.Webkit.IWebResourceRequest? request)
 		{
 			return request?.Url is null ? null : assetLoader.ShouldInterceptRequest(request.Url);
-		}
-
-		bool HandleNavigation(string? url)
-		{
-			if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) ||
-				!string.Equals(uri.Scheme, "displaybook", StringComparison.OrdinalIgnoreCase) ||
-				!string.Equals(uri.Host, "bridge", StringComparison.OrdinalIgnoreCase))
-			{
-				return false;
-			}
-
-			if (navigationHandler is not null)
-			{
-				QueueNavigation(uri.ToString());
-			}
-
-			return true;
-		}
-
-		void QueueNavigation(string url)
-		{
-			lock (navigationQueueLock)
-			{
-				navigationQueue = ProcessNavigationAsync(navigationQueue, url);
-			}
-		}
-
-		async Task ProcessNavigationAsync(Task previousNavigation, string url)
-		{
-			try
-			{
-				await previousNavigation;
-			}
-			catch (Exception exception)
-			{
-				Android.Util.Log.Error(nameof(ReaderAssetWebViewClient), $"Reader bridge navigation queue failed: {exception}");
-			}
-
-			try
-			{
-				if (navigationHandler is not null)
-				{
-					await navigationHandler(url);
-				}
-			}
-			catch (Exception exception)
-			{
-				Android.Util.Log.Error(nameof(ReaderAssetWebViewClient), $"Reader bridge navigation failed: {exception}");
-			}
 		}
 	}
 }

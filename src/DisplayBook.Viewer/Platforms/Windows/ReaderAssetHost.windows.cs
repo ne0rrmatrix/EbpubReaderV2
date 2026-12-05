@@ -54,7 +54,6 @@ public sealed partial class ReaderAssetHost
 	private static async partial Task ConfigurePlatformWebViewAsync(
 		Microsoft.Maui.Controls.WebView webView,
 		EpubArchive publicationSource,
-		Func<string, Task>? navigationHandler,
 		Func<string, Task>? bridgeMessageHandler,
 		Action<string>? dictionaryLookupRequested,
 		CancellationToken cancellationToken)
@@ -205,12 +204,12 @@ public sealed partial class ReaderAssetHost
 	private static partial Uri CreateViewerUri(string opfRelativePath)
 	{
 		string opf = CreateOpfQuery(opfRelativePath);
-		return new Uri($"https://{hostName}/DisplayBookViewer/index.html?opf={opf}&bridge=displaybook%3A%2F%2Fbridge", UriKind.Absolute);
+		return new Uri($"https://{hostName}/DisplayBookViewer/index.html?opf={opf}", UriKind.Absolute);
 	}
 
 	private static partial Uri CreateShellUri()
 	{
-		return new Uri($"https://{hostName}/DisplayBookViewer/index.html?bridge=displaybook%3A%2F%2Fbridge", UriKind.Absolute);
+		return new Uri($"https://{hostName}/DisplayBookViewer/index.html", UriKind.Absolute);
 	}
 
 	sealed class PublicationSourceBox
