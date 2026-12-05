@@ -38,6 +38,8 @@ CommunityToolkit.Maui's own change notes (`Toolkit change:`). How DisplayBook ru
 - **Analyzers:** `.editorconfig` marks every file as generated code, including the three that CommunityToolkit.Maui wrote
   itself and leaves to its analyzers (`TestRunLog.cs`, `TestApplicationDispatcher.cs`, `CoverageRecorder.cs`): here
   they are copied code like the rest.
+- **Credits page:** `Assets/credits.html` has a doctype, `lang` and `<title>`, which SonarQube Cloud's HTML rules
+  require.
 - **Project files:** the `.csproj` files are DisplayBook's own (excluded from SonarQube Cloud analysis with
   `SonarQubeExclude`, and `CsWinRT1032` not reported, as for the test app).
 
