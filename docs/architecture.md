@@ -119,6 +119,8 @@ Positions are saved per book in SQLite and, when signed in, synced; see [Cross-d
 
 A folder import reports progress and can be cancelled part way. A candidate that fails is skipped, with the reason shown.
 
+Only the picker runs on the UI thread. Everything after it (the copies, hashing, cover extraction and catalog writes) runs on a background thread (`Task.Run`), and progress reaches the UI through the `Progress<T>` that `LibraryViewModel` creates on the UI thread. Copies read in buffered chunks and check the cancellation token, so **Cancel** takes effect at the next read rather than at the end of a book; whatever was half done is deleted, and books already added stay. On Android and iOS/Mac Catalyst the folder picker first copies the picked folder into the app's cache (Android's document tree can't be read as files), also off the UI thread; it copies only the `.epub` files, or every file when the picked folder is itself an unpacked EPUB. `BookImportServiceTests` (device tests) check both the threading and the cancellation.
+
 ## Persistence
 
 App data lives in the platform's app data folder (`FileSystem.AppDataDirectory`):

@@ -15,6 +15,7 @@ public static class TestCategory
 	public const string BonjourDiscovery = nameof(BonjourDiscovery);
 	public const string BookDatabase = nameof(BookDatabase);
 	public const string BookDetailsPage = nameof(BookDetailsPage);
+	public const string BookImport = nameof(BookImport);
 	public const string BookStorage = nameof(BookStorage);
 	public const string DownloadCenter = nameof(DownloadCenter);
 	public const string DownloadQueue = nameof(DownloadQueue);
