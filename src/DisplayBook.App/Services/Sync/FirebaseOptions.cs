@@ -5,7 +5,7 @@ namespace DisplayBook.App.Services.Sync;
 
 /// <summary>
 /// Firebase project identifiers used to reach the Identity Toolkit (auth) and
-/// Firestore REST APIs directly over HttpClient — no native Firebase SDK is
+/// Realtime Database REST APIs directly over HttpClient — no native Firebase SDK is
 /// installed, so this project's Web API key is the only credential needed
 /// (there is no Windows-native Firebase SDK, and a REST-only client keeps
 /// behavior identical across every platform this app targets).
@@ -15,10 +15,12 @@ namespace DisplayBook.App.Services.Sync;
 /// This is obfuscation, not real secrecy — decoding it takes one line of code.
 /// Per Google's own guidance, a Firebase Web API key isn't meant to be kept secret: it
 /// identifies the project, it doesn't authorize access by itself. Actual access control
-/// is enforced by the Firestore security rules (see firestore.rules) and Firebase
-/// Authentication, and the key itself should be restricted in the Google Cloud Console
-/// (APIs &amp; Services → Credentials) to only the Identity Toolkit API and Cloud
-/// Firestore API, so even a copy of this key is far less useful outside this app.
+/// is enforced by the database's security rules and Firebase
+/// Authentication (the Realtime Database's rules are in database.rules.json), and the key
+/// itself should be restricted in the Google Cloud Console (APIs &amp; Services → Credentials)
+/// to only the Identity Toolkit and Token Service APIs, so even a copy of this key is far
+/// less useful outside this app. The Realtime Database doesn't use the key at all: its
+/// requests carry the signed-in user's ID token.
 ///
 /// The encoded value itself is never committed:
 /// - Windows reads it from the MY_APP_SECRET environment variable at runtime, since a
@@ -34,6 +36,11 @@ namespace DisplayBook.App.Services.Sync;
 public static class FirebaseOptions
 {
 	public const string ProjectId = "displaybook-sync";
+
+	/// <summary>The project's default Realtime Database instance (us-central1), where reading positions are synced.</summary>
+#pragma warning disable S1075 // The database's fixed address, like the auth endpoints in FirebaseAuthService.
+	public const string DatabaseUrl = "https://displaybook-sync-default-rtdb.firebaseio.com";
+#pragma warning restore S1075
 	#if IOS || MACCATALYST || ANDROID
 	static readonly string encodedWebApiKey = typeof(FirebaseOptions).Assembly
 		.GetCustomAttributes<AssemblyMetadataAttribute>()
