@@ -20,23 +20,16 @@ public class OpdsFeedHelperTests
 			Links =
 			[
 				MakeLink(Link.RelSelf, "http://calibre.local:8080/"),
-				MakeLink(Link.RelPrev, "http://calibre.local:8080/?page=0"),
+				MakeLink("prev", "http://calibre.local:8080/?page=0"),
 				MakeLink(Link.RelNext, "http://calibre.local:8080/?page=2"),
-				MakeLink(Link.RelUp, "http://calibre.local:8080/../"),
+				MakeLink("up", "http://calibre.local:8080/../"),
 				MakeLink(Link.RelSearch, "http://calibre.local:8080/search"),
-				MakeLink(Link.RelFirst, "http://calibre.local:8080/?page=0"),
-				MakeLink(Link.RelLast, "http://calibre.local:8080/?page=9"),
 				MakeLink("http://opds-spec.org/acquisition", "http://calibre.local:8080/book")
 			]
 		};
 
-		Assert.Equal("http://calibre.local:8080/", feed.GetSelfLink()?.Href);
 		Assert.Equal("http://calibre.local:8080/?page=2", feed.GetNextLink()?.Href);
-		Assert.Equal("http://calibre.local:8080/?page=0", feed.GetPrevLink()?.Href);
-		Assert.Equal("http://calibre.local:8080/../", feed.GetUpLink()?.Href);
 		Assert.Equal("http://calibre.local:8080/search", feed.GetSearchLink()?.Href);
-		Assert.Equal("http://calibre.local:8080/?page=0", feed.GetFirstLink()?.Href);
-		Assert.Equal("http://calibre.local:8080/?page=9", feed.GetLastLink()?.Href);
 	}
 
 	[Fact]
@@ -44,13 +37,8 @@ public class OpdsFeedHelperTests
 	{
 		OpdsFeed feed = new() { Links = [MakeLink(Link.RelSelf)] };
 
-		Assert.Equal("http://calibre.local:8080/x", feed.GetSelfLink()?.Href);
 		Assert.Null(feed.GetNextLink());
-		Assert.Null(feed.GetPrevLink());
-		Assert.Null(feed.GetUpLink());
 		Assert.Null(feed.GetSearchLink());
-		Assert.Null(feed.GetFirstLink());
-		Assert.Null(feed.GetLastLink());
 	}
 
 	[Theory]

@@ -35,8 +35,6 @@ namespace DisplayBook.App.Services.Sync;
 /// </summary>
 public static class FirebaseOptions
 {
-	public const string ProjectId = "displaybook-sync";
-
 	/// <summary>The project's default Realtime Database instance (us-central1), where reading positions are synced.</summary>
 #pragma warning disable S1075 // The database's fixed address, like the auth endpoints in FirebaseAuthService.
 	public const string DatabaseUrl = "https://displaybook-sync-default-rtdb.firebaseio.com";

@@ -52,24 +52,9 @@ public sealed class OpdsFeed
 	/// </summary>
 	public string? SourceUrl { get; set; }
 
-	public Link? GetSelfLink()
-	{
-		return Links.FirstOrDefault(link => string.Equals(link.Rel, Link.RelSelf, StringComparison.OrdinalIgnoreCase));
-	}
-
 	public Link? GetNextLink()
 	{
 		return Links.FirstOrDefault(link => string.Equals(link.Rel, Link.RelNext, StringComparison.OrdinalIgnoreCase));
-	}
-
-	public Link? GetPrevLink()
-	{
-		return Links.FirstOrDefault(link => string.Equals(link.Rel, Link.RelPrev, StringComparison.OrdinalIgnoreCase));
-	}
-
-	public Link? GetUpLink()
-	{
-		return Links.FirstOrDefault(link => string.Equals(link.Rel, Link.RelUp, StringComparison.OrdinalIgnoreCase));
 	}
 
 	public Link? GetSearchLink()
@@ -77,15 +62,6 @@ public sealed class OpdsFeed
 		return Links.FirstOrDefault(link => string.Equals(link.Rel, Link.RelSearch, StringComparison.OrdinalIgnoreCase));
 	}
 
-	public Link? GetFirstLink()
-	{
-		return Links.FirstOrDefault(link => string.Equals(link.Rel, Link.RelFirst, StringComparison.OrdinalIgnoreCase));
-	}
-
-	public Link? GetLastLink()
-	{
-		return Links.FirstOrDefault(link => string.Equals(link.Rel, Link.RelLast, StringComparison.OrdinalIgnoreCase));
-	}
 }
 
 public sealed class Author
@@ -162,10 +138,6 @@ public sealed class Link
 {
 	public const string RelSelf = "self";
 	public const string RelNext = "next";
-	public const string RelPrev = "prev";
-	public const string RelFirst = "first";
-	public const string RelLast = "last";
-	public const string RelUp = "up";
 	public const string RelSearch = "search";
 
 	/// <summary>
@@ -213,11 +185,7 @@ public sealed class Link
 
 public sealed class PaginationInfo
 {
-	public bool HasPrevious { get; set; }
-
 	public bool HasNext { get; set; }
-
-	public string? PreviousUrl { get; set; }
 
 	public string? NextUrl { get; set; }
 }
@@ -249,8 +217,6 @@ public sealed class BookDetails
 	public OpdsCoverImage? Cover { get; set; }
 
 	public string? Series { get; set; }
-
-	public string? Issn { get; set; }
 
 	public Dictionary<string, string> Identifiers { get; set; } = [with(StringComparer.OrdinalIgnoreCase)];
 

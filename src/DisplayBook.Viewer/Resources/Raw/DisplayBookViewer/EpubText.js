@@ -3,7 +3,7 @@
 
     // The native side calls into these (see EpubReaderView's EvaluateJavaScriptAsync calls), so
     // the property is genuinely added to window rather than being a stray global.
-    // The native message channels (see findNativeChannel) are added to window by the platform.
+    // The native message channels (see nativeChannel below) are added to window by the platform.
     /** @typedef {{ postMessage(message: string): void }} NativeChannel */
     /** @type {Window & {
      *     DisplayBookReader?: Record<string, Function>,

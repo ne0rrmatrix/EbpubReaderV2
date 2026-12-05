@@ -241,7 +241,7 @@ The bundled reader supports:
 - Word lookup: selecting text shows a lookup button that looks the word up in a bundled offline dictionary (Webster's 1913; see `src/DisplayBook.Viewer/Resources/Raw/Dictionary/SOURCE.md`).
 - External links: `http`, `https` and `mailto` links in a book open with the system's browser or mail app; links within the book navigate the reader.
 
-Reader settings are currently controlled by the bundled reader UI. `EpubReaderSettings` exposes the shared setting identifiers and defaults for hosts that need to interpret or integrate with those values.
+Reader settings are controlled by the bundled reader UI, which stores them in the WebView's local storage.
 
 ## Platform requirements
 
