@@ -4,8 +4,8 @@
 	<Import Project="Secrets.local.props" Condition="Exists('Secrets.local.props')" />
 
 	<PropertyGroup>
-		<TargetFrameworks>net10.0-ios;net10.0-android;net10.0-maccatalyst</TargetFrameworks>
-		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+		<TargetFrameworks>$(NetVersion)-ios;$(NetVersion)-android;$(NetVersion)-maccatalyst</TargetFrameworks>
+		<TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);$(NetVersion)-windows10.0.19041.0</TargetFrameworks>
 
 		<!-- Note for MacCatalyst:
 		The default runtime is maccatalyst-x64, except in Release config, in which case the default is maccatalyst-x64;maccatalyst-arm64.
@@ -22,9 +22,13 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<Nullable>enable</Nullable>
-		<PublishTrimmed Condition="'$(Configuration)' == 'Release'">true</PublishTrimmed>
-		<TrimMode Condition="'$(Configuration)' == 'Release'">partial</TrimMode>
-		<RunAOTCompilation Condition="'$(TargetPlatformIdentifier)' == 'android' and '$(Configuration)' == 'Release'">true</RunAOTCompilation>
+		<!-- Trimming for Android and Windows Release builds. Not iOS and Mac Catalyst: their SDK refuses
+		     PublishTrimmed outright ("iOS projects do not support setting 'PublishTrimmed'... use 'MtouchLink'")
+		     and trims Release builds itself. The platform comes from TargetFramework because
+		     TargetPlatformIdentifier isn't set yet at this point in the project. -->
+		<_DisplayBookTrimsHere Condition="'$([MSBuild]::GetTargetPlatformIdentifier(`$(TargetFramework)`))' == 'android' or '$([MSBuild]::GetTargetPlatformIdentifier(`$(TargetFramework)`))' == 'windows'">true</_DisplayBookTrimsHere>
+		<PublishTrimmed Condition="'$(Configuration)' == 'Release' and '$(_DisplayBookTrimsHere)' == 'true'">true</PublishTrimmed>
+		<TrimMode Condition="'$(Configuration)' == 'Release' and '$(_DisplayBookTrimsHere)' == 'true'">partial</TrimMode>
 
 		<!-- Enable XAML source generation for faster build times and improved performance.
 		     This generates C# code from XAML at compile time instead of runtime inflation.
@@ -49,7 +53,7 @@
 		<WindowsPackageType>None</WindowsPackageType>
 
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">15.0</SupportedOSPlatformVersion>
-		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">15.0</SupportedOSPlatformVersion>
+		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">17.0</SupportedOSPlatformVersion>
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">26.0</SupportedOSPlatformVersion>
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.19041.0</SupportedOSPlatformVersion>
 		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.19041.0</TargetPlatformMinVersion>
@@ -115,12 +119,12 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.Maui.Controls" Version="10.0.110" />
-		<PackageReference Include="CommunityToolkit.Maui" Version="15.0.1" />
-		<PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />
+		<PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiPackageVersion)" />
+		<PackageReference Include="CommunityToolkit.Maui" Version="17.0.0" />
+		<PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
 		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-		<PackageReference Include="Microsoft.Extensions.Http" Version="10.0.12" />
-		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.12" />
+		<PackageReference Include="Microsoft.Extensions.Http" Version="11.0.0" />
+		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
 		<PackageReference Include="Zeroconf" Version="3.7.16" />
 	</ItemGroup>
 
@@ -167,7 +171,7 @@
 	  <AndroidSigningKeyAlias Condition="'$(AndroidSigningKeyAlias)' == ''">EpubReaderV2</AndroidSigningKeyAlias>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Release|net10.0-android|AnyCPU'">
+	<PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Release|$(NetVersion)-android|AnyCPU'">
 	  <AndroidPackageFormat>apk</AndroidPackageFormat>
 	</PropertyGroup>
 
