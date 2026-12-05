@@ -407,6 +407,24 @@ public class ReaderPageTests : AppDataTest
 	}
 
 	[UIFact]
+	public async Task SyncedPosition_ChangedOnAnotherDeviceAfterReopeningTheBook_JumpsWhenAccepted()
+	{
+		await SignInAsync();
+		BookSummary book = await ImportBookAsync();
+		await OpenAsync(book);
+
+		// Opened again, as from the library. The slow lookup lets the page appear before the book has loaded, as on a
+		// real network: the reader has to watch the book it opens, not the one it had open before.
+		FakeRealtimeDatabase.ReadDelay = TimeSpan.FromSeconds(1);
+		OpenReader open = await OpenAsync(book);
+		TestDialogs.AnswerNextAlert(accept: true);
+		FakeRealtimeDatabase.SetPosition(book.ContentHash, Chapter(3), DateTimeOffset.UtcNow.AddMinutes(1));
+
+		await Wait.UntilAsync(() => open.ViewModel.Locator.ResourceHref == Chapter(3), "the reader to jump to the synced position", readerTimeout);
+		Assert.Equal("Continue from another device?", Assert.Single(TestDialogs.Alerts).Title);
+	}
+
+	[UIFact]
 	public async Task SyncedPosition_ChangedOnAnotherDeviceWhileOpen_StaysWhenDeclined()
 	{
 		await SignInAsync();
