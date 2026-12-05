@@ -5,7 +5,7 @@
 .DESCRIPTION
 	As CommunityToolkit.Maui's eng/devices/ios.ps1 and catalyst.ps1 (and dotnet/maui's ios.cake and catalyst.cake):
 	  iOS:          dotnet build -f <tfm>-ios -p:RuntimeIdentifier=iossimulator-<arch> -p:CodesignRequireProvisioningProfile=false
-	                xharness apple test --target ios-simulator-64 [--device <udid>]
+	                xharness apple test --target ios-simulator-64 --device <udid>
 	  Mac Catalyst: dotnet build -f <tfm>-maccatalyst -p:RuntimeIdentifier=maccatalyst-<arch>
 	                xharness apple test --target maccatalyst
 	The runner's source generator picks the headless runner when XHarness starts the app, and the filter reaches it as
@@ -37,7 +37,8 @@ param(
 
 	[switch] $NoBuild,
 
-	# iOS only: the UDID of the simulator to use. Without it, XHarness picks one for the target.
+	# iOS only: the UDID of the simulator to use. Without it, an available iPhone simulator on the newest iOS runtime
+	# (a booted one if there is one): XHarness's own default device type, iPhone 11 Pro, isn't supported by every runtime.
 	[string] $Device,
 
 	[string] $Timeout = '00:45:00',
@@ -76,6 +77,36 @@ $app = Get-ChildItem -LiteralPath $binDirectory -Directory -Filter '*.app' -Erro
 if (-not $app) {
 	Write-Error "No .app bundle under $binDirectory. Build it first (leave out -NoBuild)." -ErrorAction Continue
 	exit 4
+}
+
+# The UDID of an available iPhone simulator on the newest iOS runtime, preferring a booted one; $null if there is none.
+function Find-IosSimulator {
+	[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Console progress output.')]
+	[OutputType([string])]
+	param()
+
+	$list = xcrun simctl list devices available --json | ConvertFrom-Json
+	$candidates = foreach ($runtime in $list.devices.PSObject.Properties) {
+		if ($runtime.Name -notmatch 'SimRuntime\.iOS-(\d+)-(\d+)') {
+			continue
+		}
+		$version = [version]"$($Matches[1]).$($Matches[2])"
+		foreach ($simulator in $runtime.Value) {
+			if ($simulator.name -like 'iPhone*') {
+				[pscustomobject]@{ Version = $version; Booted = $simulator.state -eq 'Booted'; Name = $simulator.name; Udid = $simulator.udid }
+			}
+		}
+	}
+	$chosen = $candidates | Sort-Object -Property @{ Expression = 'Version'; Descending = $true }, @{ Expression = 'Booted'; Descending = $true } | Select-Object -First 1
+	if ($chosen) {
+		Write-Host "Simulator: $($chosen.Name), iOS $($chosen.Version) ($($chosen.Udid))"
+		return $chosen.Udid
+	}
+	return $null
+}
+
+if ($Platform -eq 'ios' -and -not $Device) {
+	$Device = Find-IosSimulator
 }
 
 Initialize-DeviceTestResultsDirectory -Path $Results
