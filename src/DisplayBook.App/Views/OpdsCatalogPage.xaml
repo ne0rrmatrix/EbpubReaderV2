@@ -9,13 +9,16 @@
     <ContentPage.Resources>
         <conv:InverseBoolConverter x:Key="InverseBool" />
         <conv:StringNotNullConverter x:Key="StringNotNull" />
+        <!-- Set on Windows only, to one column's width: see OpdsCatalogPage.windows.cs. -->
+        <conv:CatalogCardSize x:Key="CardSize" />
 
         <DataTemplate x:Key="BookCardTemplate" x:DataType="vm:CatalogEntryModel">
             <Border Background="{AppThemeBinding Light={StaticResource LibraryCardLight}, Dark={StaticResource LibraryCardDark}}"
                     Stroke="{AppThemeBinding Light={StaticResource LibraryCardStrokeLight}, Dark={StaticResource LibraryCardStrokeDark}}"
                     StrokeThickness="1"
                     StrokeShape="RoundRectangle 10"
-                    Padding="6">
+                    Padding="6"
+                    WidthRequest="{Binding Width, Source={StaticResource CardSize}, x:DataType=conv:CatalogCardSize}">
                 <Border.GestureRecognizers>
                     <TapGestureRecognizer Command="{Binding OpenCommand}" />
                 </Border.GestureRecognizers>
@@ -68,7 +71,8 @@
                     StrokeThickness="1"
                     StrokeShape="RoundRectangle 10"
                     Padding="12"
-                    VerticalOptions="Fill">
+                    VerticalOptions="Fill"
+                    WidthRequest="{Binding Width, Source={StaticResource CardSize}, x:DataType=conv:CatalogCardSize}">
                 <Border.GestureRecognizers>
                     <TapGestureRecognizer Command="{Binding OpenCommand}" />
                 </Border.GestureRecognizers>
