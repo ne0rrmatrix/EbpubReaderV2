@@ -32,6 +32,12 @@ public interface IOpdsParserService
 	/// Resolves all acquisition (download) links in a document.
 	/// </summary>
 	Task<IEnumerable<DownloadLink>> GetDownloadLinksAsync(string acquisitionUrl, CancellationToken cancellationToken = default);
+
+	/// <summary>
+	/// The URL of the results of searching a catalog for <paramref name="query"/>, from the feed's search link: an
+	/// OpenSearch URL template, or an OpenSearch description document (downloaded to read its template).
+	/// </summary>
+	Task<string> GetSearchUrlAsync(Link searchLink, string query, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -151,6 +157,29 @@ public sealed class OpdsParserService(HttpClient httpClient) : IOpdsParserServic
 		byte[] content = await ReadAllBytesAsync(stream, cancellationToken).ConfigureAwait(false);
 
 		return await Task.Run(() => GetDownloadLinksFromBytes(content, acquisitionUrl), cancellationToken).ConfigureAwait(false);
+	}
+
+	public async Task<string> GetSearchUrlAsync(Link searchLink, string query, CancellationToken cancellationToken = default)
+	{
+		ArgumentNullException.ThrowIfNull(searchLink);
+		if (OpdsSearch.IsTemplate(searchLink.Href))
+		{
+			return OpdsSearch.FillTemplate(searchLink.Href, query);
+		}
+
+		if (searchLink.Type?.StartsWith(OpdsSearch.DescriptionMediaType, StringComparison.OrdinalIgnoreCase) != true)
+		{
+			return OpdsSearch.AppendQuery(searchLink.Href, query);
+		}
+
+		using HttpResponseMessage response = await httpClient.GetAsync(searchLink.Href, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+		response.EnsureSuccessStatusCode();
+		await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+		byte[] description = await ReadAllBytesAsync(stream, cancellationToken).ConfigureAwait(false);
+		string? template = OpdsSearch.FindTemplate(description, searchLink.Href);
+		return template is null
+			? throw new OpdsFeedException($"The search description at '{searchLink.Href}' has no search URL.")
+			: OpdsSearch.FillTemplate(template, query);
 	}
 
 	/// <summary>

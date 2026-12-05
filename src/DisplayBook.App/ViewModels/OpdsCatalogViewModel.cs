@@ -332,8 +332,19 @@ public sealed partial class OpdsCatalogViewModel(
 			return;
 		}
 
-		char separator = search.Href.Contains('?') ? '&' : '?';
-		await LoadFeedAsync($"{search.Href}{separator}q={Uri.EscapeDataString(query)}", pushCrum: true);
+		string url;
+		try
+		{
+			url = await parser.GetSearchUrlAsync(search, query, loadCts?.Token ?? CancellationToken.None);
+		}
+		catch (Exception ex) when (ex is HttpRequestException or OpdsFeedException or TaskCanceledException)
+		{
+			logger.LogWarning(ex, "Could not read the search description {Url}", search.Href);
+			StatusMessage = "Could not search this catalog: " + ex.Message;
+			return;
+		}
+
+		await LoadFeedAsync(url, pushCrum: true);
 	}
 
 	OpdsFeed? CurrentFeed { get; set; }

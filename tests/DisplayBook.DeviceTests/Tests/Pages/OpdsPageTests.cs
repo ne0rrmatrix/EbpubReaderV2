@@ -261,12 +261,12 @@ public class OpdsCatalogPageTests : OpdsPageTest
 		await catalog.SearchCommand.ExecuteAsync(null);
 		Assert.Equal(FakeCalibre.Root, catalog.CurrentUrl);
 
-		catalog.SearchText = " dune ";
+		catalog.SearchText = " frank herbert ";
 		await catalog.SearchCommand.ExecuteAsync(null);
-		await Wait.UntilAsync(() => catalog.CurrentUrl == $"{FakeCalibre.Search}?q=dune" && !catalog.IsLoading, "the search results to load");
+		await Wait.UntilAsync(() => catalog.CurrentUrl == FakeCalibre.SearchFor("frank herbert") && !catalog.IsLoading, "the search results to load");
 
 		Assert.Equal(["Dune"], Titles(catalog));
-		Assert.Contains(FakeNetwork.Opds.Requests, request => request.Url == $"{FakeCalibre.Search}?q=dune");
+		Assert.Contains(FakeNetwork.Opds.Requests, request => request.Url == FakeCalibre.SearchFor("frank herbert"));
 	}
 
 	[UIFact]
