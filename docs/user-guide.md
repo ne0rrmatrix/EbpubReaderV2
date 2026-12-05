@@ -29,7 +29,8 @@ Tap the middle of the page to show or hide the toolbar. With it hidden, the book
 
 **Turning pages:**
 
-- Tap the left or right edge of the page, or swipe.
+- Tap the left or right edge of the page, or swipe or drag it sideways. A page always turns whole: a drag too short to count leaves it where it was.
+- On a touchpad, scroll sideways with two fingers: each gesture turns one page.
 - On a keyboard: Right arrow, Page Down or Space for the next page; Left arrow or Page Up for the previous one; Home and End for the start and end of the chapter. Esc closes an open panel.
 - Drag the progress bar to jump through the book.
 
