@@ -152,7 +152,8 @@ The details page's **Update metadata** asks `BookMetadataService` for better met
 
 - **`BonjourDiscoveryService`**: mDNS discovery of Calibre servers (`_calibre._tcp`).
 - **`OpdsParserService`**: an Atom OPDS 1.0 and 2.0 parser.
-- **`OpdsServerRepository`**: saved server profiles.
+- **`OpdsServerRepository`**: saved server profiles, including each one's sign-in.
+- **`OpdsAuthenticationHandler`**: a `DelegatingHandler` on the `opds` `HttpClient` that signs feed, cover and download requests in to the servers that need it (Basic or Digest, with `HttpAuthentication`, or an API key as a bearer token). `OpdsCoverImages` loads a protected server's covers through that client.
 - **`OpdsCatalogCache`**: the feed cache.
 - **`OpdsEntryStagingCache`**: keeps a tapped entry's metadata for the book page.
 - **`DownloadQueueService`**: a resumable download queue, up to three downloads at a time, using HTTP range requests.

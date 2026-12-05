@@ -14,7 +14,7 @@
                     StrokeShape="RoundRectangle 12"
                     Padding="12"
                     Margin="0,4">
-                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
                     <VerticalStackLayout VerticalOptions="Center" Spacing="4">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                             <Border Padding="6,2"
@@ -36,12 +36,26 @@
                                    VerticalOptions="Center"
                                    SemanticProperties.Description="Server enabled" />
                         </Grid>
+                        <Label Text="Sign-in saved"
+                               FontSize="11"
+                               IsVisible="{Binding HasSignIn}"
+                               TextColor="{AppThemeBinding Light={StaticResource LibraryAccent}, Dark={StaticResource LibraryBackDark}}" />
                         <Label Text="{Binding Url}"
                                FontSize="12"
                                LineBreakMode="TailTruncation"
                                TextColor="{AppThemeBinding Light={StaticResource LibraryMutedTextLight}, Dark={StaticResource LibraryMutedTextDark}}" />
                     </VerticalStackLayout>
                     <Button Grid.Column="1"
+                            Text="Edit"
+                            Command="{Binding EditCommand}"
+                            Background="Transparent"
+                            TextColor="{AppThemeBinding Light={StaticResource LibraryAccent}, Dark={StaticResource LibraryBackDark}}"
+                            CornerRadius="8"
+                            HeightRequest="40"
+                            VerticalOptions="Center"
+                            SemanticProperties.Description="Edit the server and its sign-in"
+                            AutomationId="EditServerButton" />
+                    <Button Grid.Column="2"
                             Text="Open"
                             Command="{Binding OpenCommand}"
                             IsEnabled="{Binding IsEnabled}"
@@ -51,7 +65,7 @@
                             HeightRequest="40"
                             WidthRequest="72"
                             VerticalOptions="Center" />
-                    <Button Grid.Column="2"
+                    <Button Grid.Column="3"
                             Text="✕"
                             Command="{Binding RemoveCommand}"
                             Background="Transparent"
@@ -105,6 +119,20 @@
                            Placeholder="Name (optional)"
                            PlaceholderColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}"
                            Text="{Binding ManualName, Mode=TwoWay}" />
+                    <Label Text="Sign-in, if the server asks for one"
+                           FontSize="12"
+                           TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
+                    <Entry AutomationId="ManualUserNameEntry"
+                           Placeholder="User name (optional)"
+                           PlaceholderColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}"
+                           IsSpellCheckEnabled="False"
+                           IsTextPredictionEnabled="False"
+                           Text="{Binding ManualUserName, Mode=TwoWay}" />
+                    <Entry AutomationId="ManualPasswordEntry"
+                           Placeholder="Password (optional)"
+                           PlaceholderColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}"
+                           IsPassword="True"
+                           Text="{Binding ManualPassword, Mode=TwoWay}" />
                     <Button AutomationId="AddServerButton"
                             Text="Add and open"
                             Command="{Binding AddManualCommand}"

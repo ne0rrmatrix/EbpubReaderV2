@@ -25,6 +25,9 @@ public sealed partial class OpdsServerRepository : IOpdsServerRepository, IDispo
 
 	readonly string filePath = Path.Combine(BookStorageService.ContentRoot, folderName, fileName);
 	readonly SemaphoreSlim gate = new(1, 1);
+	// Guards changes to the list against FindByOrigin, which every catalog request calls, from any thread, without
+	// waiting on the gate.
+	readonly Lock listLock = new();
 	List<OpdsServer>? servers;
 	bool disposedValue;
 
@@ -45,7 +48,11 @@ public sealed partial class OpdsServerRepository : IOpdsServerRepository, IDispo
 			OpdsServer stored = CloneWithId(server, string.IsNullOrWhiteSpace(server.Id) ? Guid.NewGuid().ToString("N") : server.Id);
 			if (FindById(servers, stored.Id) is null)
 			{
-				servers.Add(stored);
+				lock (listLock)
+				{
+					servers.Add(stored);
+				}
+
 				await SaveAsync(servers).ConfigureAwait(false);
 			}
 
@@ -73,7 +80,11 @@ public sealed partial class OpdsServerRepository : IOpdsServerRepository, IDispo
 			}
 
 			OpdsServer updated = CloneWithId(server, serverId);
-			servers[index] = updated;
+			lock (listLock)
+			{
+				servers[index] = updated;
+			}
+
 			await SaveAsync(servers).ConfigureAwait(false);
 		}
 		finally
@@ -90,7 +101,13 @@ public sealed partial class OpdsServerRepository : IOpdsServerRepository, IDispo
 		try
 		{
 			servers = GetOrLoad();
-			if (servers.RemoveAll(item => item.Id == serverId) > 0)
+			int removed;
+			lock (listLock)
+			{
+				removed = servers.RemoveAll(item => item.Id == serverId);
+			}
+
+			if (removed > 0)
 			{
 				await SaveAsync(servers).ConfigureAwait(false);
 			}
@@ -116,6 +133,35 @@ public sealed partial class OpdsServerRepository : IOpdsServerRepository, IDispo
 
 		servers = GetOrLoad();
 		return servers.FirstOrDefault(server => OpdsUrlNormalizer.Normalize(server.Url) == normalized);
+	}
+
+	public OpdsServer? FindByOrigin(Uri uri)
+	{
+		ArgumentNullException.ThrowIfNull(uri);
+		OpdsServer[] snapshot;
+		lock (listLock)
+		{
+			snapshot = [.. GetOrLoad()];
+		}
+
+		OpdsServer? match = null;
+		foreach (OpdsServer server in snapshot)
+		{
+			if (Uri.TryCreate(server.Url, UriKind.Absolute, out Uri? serverUri) &&
+				string.Equals(serverUri.Scheme, uri.Scheme, StringComparison.OrdinalIgnoreCase) &&
+				string.Equals(serverUri.Host, uri.Host, StringComparison.OrdinalIgnoreCase) &&
+				serverUri.Port == uri.Port)
+			{
+				if (server.HasCredentials)
+				{
+					return server;
+				}
+
+				match ??= server;
+			}
+		}
+
+		return match;
 	}
 
 	async Task<List<OpdsServer>> LoadAsync()

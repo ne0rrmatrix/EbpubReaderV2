@@ -29,6 +29,7 @@ public static class TestCategory
 	public const string OpdsCatalogPage = nameof(OpdsCatalogPage);
 	public const string OpdsServerRepository = nameof(OpdsServerRepository);
 	public const string OpdsServersPage = nameof(OpdsServersPage);
+	public const string OpdsSignIn = nameof(OpdsSignIn);
 	public const string ReaderPage = nameof(ReaderPage);
 	public const string SettingsPage = nameof(SettingsPage);
 	public const string ValueConverters = nameof(ValueConverters);

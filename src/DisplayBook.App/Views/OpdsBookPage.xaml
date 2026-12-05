@@ -33,7 +33,7 @@
                                HorizontalOptions="Center"
                                VerticalOptions="Center"
                                IsVisible="{Binding HasCover, Converter={StaticResource InverseBool}}" />
-                        <Image Source="{Binding CoverUrl}"
+                        <Image Source="{Binding CoverImage}"
                                Aspect="AspectFit"
                                IsVisible="{Binding HasCover}" />
                     </Grid>

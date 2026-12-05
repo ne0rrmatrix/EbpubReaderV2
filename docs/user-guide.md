@@ -65,7 +65,7 @@ Tap the middle of the page to show or hide the toolbar. With it hidden, the book
 
 ## Getting books from a catalog
 
-DisplayBook can browse Calibre's content server and other OPDS catalogs on your network, and download books straight into your library. Select **Browse OPDS** in the library's top bar. Servers on your network are found automatically, or you can add one by its address. See [OPDS and Calibre](opds.md) for setting up Calibre and using catalogs.
+DisplayBook can browse Calibre's content server and other OPDS catalogs on your network, and download books straight into your library. Select **Browse OPDS** in the library's top bar. Servers on your network are found automatically, or you can add one by its address. If a server asks for a user name and password (Calibre does when its content server requires a login), enter them when you add it, or tap **Edit** beside a saved server. See [OPDS and Calibre](opds.md) for setting up Calibre and using catalogs.
 
 ## Syncing your place between devices
 

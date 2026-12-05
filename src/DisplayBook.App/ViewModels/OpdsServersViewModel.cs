@@ -56,6 +56,13 @@ public sealed partial class OpdsServersViewModel : ObservableObject, IDisposable
 	[ObservableProperty]
 	public partial string ManualName { get; set; } = string.Empty;
 
+	/// <summary>Optional sign-in for the server being added (see <see cref="OpdsServer.Username"/>).</summary>
+	[ObservableProperty]
+	public partial string ManualUserName { get; set; } = string.Empty;
+
+	[ObservableProperty]
+	public partial string ManualPassword { get; set; } = string.Empty;
+
 	[ObservableProperty]
 	public partial string? StatusMessage { get; set; }
 
@@ -229,21 +236,35 @@ public sealed partial class OpdsServersViewModel : ObservableObject, IDisposable
 		try
 		{
 			string name = ManualName.Trim();
+			string userName = ManualUserName.Trim();
+			string? password = userName.Length == 0 ? null : ManualPassword;
 			OpdsServer server = new()
 			{
 				Name = string.IsNullOrWhiteSpace(name) ? new Uri(url).Host : name,
 				Url = url,
-				Type = ServerType.Manual
+				Type = ServerType.Manual,
+				Username = userName.Length == 0 ? null : userName,
+				Password = password
 			};
 
-			if (servers.FindByUrl(url) is null)
+			if (servers.FindByUrl(url) is not { } existing)
 			{
 				await servers.AddAsync(server);
+			}
+			else if (userName.Length > 0)
+			{
+				// Already saved (found on the network, say): entering a sign-in here gives it one.
+				existing.Username = userName;
+				existing.Password = password;
+				await servers.UpdateAsync(existing.Id, existing);
+				server.Name = existing.Name;
 			}
 
 			StatusMessage = null;
 			ManualUrl = string.Empty;
 			ManualName = string.Empty;
+			ManualUserName = string.Empty;
+			ManualPassword = string.Empty;
 			await Shell.Current.GoToAsync($"opds/catalog?feedUrl={Uri.EscapeDataString(url)}&title={Uri.EscapeDataString(server.Name)}");
 		}
 		finally
@@ -253,6 +274,17 @@ public sealed partial class OpdsServersViewModel : ObservableObject, IDisposable
 	}
 
 	bool CanAddManual() => !IsBusy;
+
+	/// <summary>
+	/// Opens the editor on the saved profile for this row. A server found on the network is saved as it's found, but
+	/// it may have been saved before under another id, or the save may have failed; either way its saved profile is
+	/// the one to edit, saved now if there isn't one.
+	/// </summary>
+	internal async Task EditServerAsync(OpdsServerDisplayModel model)
+	{
+		OpdsServer profile = servers.GetById(model.Server.Id) ?? servers.FindByUrl(model.Url) ?? await servers.AddAsync(model.Server);
+		await Shell.Current.GoToAsync($"opds/server?id={Uri.EscapeDataString(profile.Id)}");
+	}
 
 	#pragma warning disable S2325 // Mark members as static
 	#pragma warning disable CA1822 // Mark members as static
@@ -290,7 +322,7 @@ public sealed partial class OpdsServersViewModel : ObservableObject, IDisposable
 		StatusMessage = $"Removed {model.Name}.";
 	}
 
-	static bool IsValidHttpUrl(string url)
+	internal static bool IsValidHttpUrl(string url)
 	{
 		return Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) &&
 			(uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
