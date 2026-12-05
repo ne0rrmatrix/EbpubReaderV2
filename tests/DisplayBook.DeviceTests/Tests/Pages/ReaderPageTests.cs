@@ -269,6 +269,28 @@ public class ReaderPageTests : AppDataTest
 		Assert.Equal("The reader bridge sent an empty message.", errors[3]);
 	}
 
+	// A listener that throws while a message is handled is reported as a reader error, and the channel carries on with
+	// the messages after it.
+	[UIFact]
+	public async Task BridgeMessage_WhoseHandlingFails_IsReportedAndTheNextStillArrives()
+	{
+		OpenReader open = await OpenAsync(await ImportBookAsync());
+		List<string> errors = [];
+		List<bool> chrome = [];
+		open.Reader.ReaderError += (_, error) => errors.Add(error);
+		open.Reader.ChromeVisibilityChanged += (_, visible) => chrome.Add(visible);
+		open.Reader.ThemeChanged += (_, _) => throw new InvalidOperationException("The theme listener failed.");
+
+		await PostBridgeMessagesAsync(
+			open.Reader,
+			BridgeMessage("themeChanged", "{ theme: 'night' }"),
+			BridgeMessage("chromeVisibilityChanged", "{ visible: true }"));
+		await Wait.UntilAsync(() => errors.Count == 1 && chrome.Count == 1, () => $"both messages to be handled (errors: [{string.Join(" | ", errors)}], chrome: {chrome.Count})");
+
+		Assert.Equal("The theme listener failed.", errors[0]);
+		Assert.Equal([true], chrome);
+	}
+
 	[UIFact]
 	public async Task DictionaryLookup_ShowsTheDefinitionAndCloseHidesIt()
 	{
