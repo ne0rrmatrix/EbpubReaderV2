@@ -322,6 +322,9 @@
         } else {
             root.style.removeProperty("readium-scroll-on");
         }
+        // The browser pans a continuous book up and down as usual, but never pans pages sideways (see the
+        // pagination style).
+        root.style.setProperty("touch-action", settings.paginationMode === "scroll" ? "auto" : "pan-y pinch-zoom", "important");
 
         if (settings.columnMode === "two") {
             logDiagnostic("DisplayBook reader columns", {
@@ -516,6 +519,10 @@
                 column-fill: auto !important;
                 overflow-x: auto !important;
                 overflow-y: hidden !important;
+                /* Pages turn whole: the browser's own sideways panning would follow a finger and stop
+                   wherever it lifted, between two pages (it takes a slow drag over, so the swipe
+                   handler never sees the finger lift). Without it the swipe handler turns the page. */
+                touch-action: pan-y pinch-zoom !important;
                 scrollbar-width: none;
                 margin: 0 !important;
                 padding-inline: 0 !important;
@@ -1436,8 +1443,12 @@
 
         frameDocument.addEventListener("pointerdown", (event) => {
             if (!isInteractiveTarget(event.target)) {
-                pointerStart = { time: Date.now(), x: event.clientX };
+                pointerStart = { time: Date.now(), x: event.clientX, y: event.clientY };
             }
+        });
+
+        frameDocument.addEventListener("pointercancel", () => {
+            pointerStart = null;
         });
 
         frameDocument.addEventListener("pointerup", (event) => {
@@ -1447,9 +1458,10 @@
             }
 
             const distance = event.clientX - pointerStart.x;
+            const across = Math.abs(event.clientY - pointerStart.y);
             const elapsed = Date.now() - pointerStart.time;
             pointerStart = null;
-            if (elapsed < 900 && Math.abs(distance) >= MIN_SWIPE_DISTANCE) {
+            if (isSwipe(event.pointerType, distance, across, elapsed)) {
                 event.preventDefault();
                 if (distance < 0) {
                     goNext();
@@ -1459,8 +1471,17 @@
             }
         });
 
+        frameDocument.addEventListener("wheel", turnPageOnSidewaysWheel, { passive: false });
         frameDocument.addEventListener("keydown", handleNavigationKey);
         const scroller = frameDocument.scrollingElement;
+        // Anything else that scrolls the book (selecting text past the page's edge, say) comes to rest on a
+        // whole page: the nearest, which the scroll listener below has already made the current one.
+        scroller?.addEventListener("scrollend", () => {
+            if (state.isReady && state.settings.paginationMode !== "scroll" &&
+                Math.abs(scroller.scrollLeft - getCurrentPageScrollLeft()) > 1) {
+                scrollToCurrentPage("smooth");
+            }
+        });
         scroller?.addEventListener("scroll", () => {
             if (!state.isReady || state.viewportWidth <= 0) {
                 return;
@@ -1480,6 +1501,58 @@
                 updateUi();
             }
         }, { passive: true });
+    }
+
+    // A finger (or pen) dragged mostly sideways past the swipe distance turns the page, however slowly: the browser
+    // doesn't pan the pages (touch-action), so the drag turns a whole page or none. A mouse drag has to be quick, as
+    // a slow one is selecting text.
+    function isSwipe(pointerType, distance, across, elapsed) {
+        if (Math.abs(distance) < MIN_SWIPE_DISTANCE) {
+            return false;
+        }
+        return pointerType === "mouse" ? elapsed < 900 : Math.abs(distance) > across;
+    }
+
+    // Two fingers on a touchpad scroll the pages sideways; left to the browser, that stopped wherever the fingers
+    // did, between two pages. One gesture turns one whole page instead: its scroll events are added up until they
+    // pass a threshold, and the rest of the gesture (until it pauses) is ignored.
+    const WHEEL_TURN_DISTANCE = 60;
+    const WHEEL_GESTURE_GAP_MS = 250;
+    const wheelGesture = { distance: 0, turned: false, timer: 0 };
+
+    function turnPageOnSidewaysWheel(event) {
+        if (state.settings.paginationMode === "scroll" || event.ctrlKey) {
+            return;
+        }
+        // A mouse wheel turned with Shift held scrolls sideways too. Up-and-down scrolling is left alone.
+        const shifted = event.shiftKey && event.deltaX === 0;
+        const sideways = shifted ? event.deltaY : event.deltaX;
+        const upAndDown = shifted ? 0 : event.deltaY;
+        if (Math.abs(sideways) <= Math.abs(upAndDown)) {
+            return;
+        }
+
+        event.preventDefault();
+        window.clearTimeout(wheelGesture.timer);
+        wheelGesture.timer = window.setTimeout(() => {
+            wheelGesture.distance = 0;
+            wheelGesture.turned = false;
+        }, WHEEL_GESTURE_GAP_MS);
+        if (wheelGesture.turned) {
+            return;
+        }
+
+        // deltaMode 1 counts lines, 2 pages; 0 (pixels) is what touchpads send.
+        const scale = [1, 16, state.viewportWidth][event.deltaMode] ?? 1;
+        wheelGesture.distance += sideways * scale;
+        if (Math.abs(wheelGesture.distance) >= WHEEL_TURN_DISTANCE) {
+            wheelGesture.turned = true;
+            if (wheelGesture.distance > 0) {
+                goNext();
+            } else {
+                goPrevious();
+            }
+        }
     }
 
     function handleNavigationKey(event) {
