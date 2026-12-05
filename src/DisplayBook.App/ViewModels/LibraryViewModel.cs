@@ -21,7 +21,6 @@ public partial class LibraryViewModel(
 
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(IsNotBusy))]
-	[NotifyPropertyChangedFor(nameof(IsRefreshing))]
 	[NotifyCanExecuteChangedFor(nameof(ImportFileCommand))]
 	[NotifyCanExecuteChangedFor(nameof(ImportFolderCommand))]
 	[NotifyCanExecuteChangedFor(nameof(EnterSelectionModeCommand))]
@@ -46,7 +45,6 @@ public partial class LibraryViewModel(
 
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(IsNotImporting))]
-	[NotifyPropertyChangedFor(nameof(IsRefreshing))]
 	[NotifyCanExecuteChangedFor(nameof(CancelImportCommand))]
 	public partial bool IsImporting { get; set; }
 
@@ -101,8 +99,6 @@ public partial class LibraryViewModel(
 
 	public bool IsNotImporting => !IsImporting;
 
-	public bool IsRefreshing => IsBusy && !IsImporting;
-
 	public string ImportProgressPercent => ImportTotal > 0
 		? $"{Math.Round(ImportProgress * 100):0}%"
 		: "Working…";
@@ -125,38 +121,6 @@ public partial class LibraryViewModel(
 
 	public bool AreAllVisibleBooksSelected =>
 		VisibleBooks.Count > 0 && VisibleBooks.All(book => selectedBookIds.Contains(book.Id));
-
-	[RelayCommand]
-	async Task LoadAsync(CancellationToken cancellationToken)
-	{
-		if (IsBusy)
-		{
-			return;
-		}
-
-		try
-		{
-			IsBusy = true;
-			ErrorMessage = string.Empty;
-			Log.LoadingCatalog(logger);
-			await ReloadCatalogAsync(cancellationToken);
-
-			Log.LoadedCatalog(logger, Books.Count);
-		}
-		catch (OperationCanceledException exception)
-		{
-			Log.CatalogLoadCanceled(logger, exception);
-		}
-		catch (Exception exception)
-		{
-			Log.CatalogLoadFailed(logger, exception);
-			ErrorMessage = $"The library could not be loaded: {exception.Message}";
-		}
-		finally
-		{
-			IsBusy = false;
-		}
-	}
 
 	[RelayCommand(CanExecute = nameof(CanImport))]
 	async Task ImportFileAsync(CancellationToken cancellationToken)
@@ -520,18 +484,6 @@ public partial class LibraryViewModel(
 
 	static partial class Log
 	{
-		[LoggerMessage(Level = LogLevel.Debug, Message = "Loading library catalog.")]
-		public static partial void LoadingCatalog(ILogger logger);
-
-		[LoggerMessage(Level = LogLevel.Debug, Message = "Loaded {BookCount} books into the library.")]
-		public static partial void LoadedCatalog(ILogger logger, int bookCount);
-
-		[LoggerMessage(Level = LogLevel.Debug, Message = "Library catalog load was canceled.")]
-		public static partial void CatalogLoadCanceled(ILogger logger, Exception exception);
-
-		[LoggerMessage(Level = LogLevel.Error, Message = "Library catalog load failed.")]
-		public static partial void CatalogLoadFailed(ILogger logger, Exception exception);
-
 		[LoggerMessage(Level = LogLevel.Debug, Message = "Book deletion was canceled.")]
 		public static partial void DeletionCanceled(ILogger logger, Exception exception);
 

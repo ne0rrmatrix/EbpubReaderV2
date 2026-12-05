@@ -1,11 +1,10 @@
 using CommunityToolkit.Maui;
-using DeviceRunners.UITesting;
-using DeviceRunners.VisualRunners;
 using DisplayBook.App;
 using DisplayBook.App.Interfaces;
 using DisplayBook.App.Services.BookMetadata;
 using DisplayBook.App.Services.Opds;
 using DisplayBook.App.Services.Sync;
+using DisplayBook.DeviceTests.Runners;
 using DisplayBook.DeviceTests.Support;
 using Microsoft.Maui.Controls.Internals;
 
@@ -20,19 +19,19 @@ public static class MauiProgram
 			// DisplayBook.App's own registrations: platform setup, services, view models, pages
 			// and Shell routes, so pages under test are created exactly as the app creates them.
 			.AddDisplayBook()
-#pragma warning disable MCT001 // UseVisualTestRunner below calls UseMauiApp, which the analyzer can't see.
-			.UseMauiCommunityToolkit()
+			// The device-test runner (dotnet/maui's, as CommunityToolkit.Maui vendors it; see
+			// tests/DisplayBook.DeviceTests.Runners). Started by XHarness (tools/device-tests), or on
+			// Windows with a results-file argument, the headless runner runs the tests and writes xUnit
+			// XML results. Started any other way (from the IDE, or by hand), the visual runner lists the
+			// tests to run by hand.
+			// Created when the runner first asks for it: on Android the instrumentation's arguments,
+			// which carry TestFilter, are only certain to be there by then.
+			.ConfigureTests(_ => new TestOptions { Assemblies = [typeof(MauiProgram).Assembly], SkipCategories = TestFilter.GetSkipCategories() })
+			.UseHeadlessRunner(new HeadlessRunnerOptions { RequiresUIContext = true })
+			.UseVisualRunner()
+#pragma warning disable MCT001 // UseVisualRunner above calls UseMauiApp, which the analyzer can't see.
+			.UseMauiCommunityToolkit();
 #pragma warning restore MCT001
-			// [UIFact]/[UITheory] tests run on the UI thread.
-			.ConfigureUITesting()
-			.UseVisualTestRunner(configuration => configuration
-				// When dotnet test launches the app, this switches it to run every test straight
-				// away, stream the results back over TCP and exit. Launched any other way (from the
-				// IDE, or by hand on a device), the visual runner lists the tests to run by hand.
-				.AddCliConfiguration()
-				.AddConsoleResultChannel()
-				.AddTestAssembly(typeof(MauiProgram).Assembly)
-				.AddXunit());
 
 		builder.LogUnhandledExceptions();
 		ReplaceExternalDependencies(builder.Services);

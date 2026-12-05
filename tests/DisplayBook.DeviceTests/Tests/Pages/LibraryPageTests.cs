@@ -11,6 +11,7 @@ namespace DisplayBook.DeviceTests.Tests.Pages;
 /// selection, deletion (with its confirmation answered by <see cref="TestDialogs"/>) and the
 /// navigation it starts.
 /// </summary>
+[Category(TestCategory.LibraryPage)]
 public class LibraryPageTests : AppDataTest
 {
 	static async Task<LibraryViewModel> OpenLibraryAsync()
@@ -303,23 +304,6 @@ public class LibraryPageTests : AppDataTest
 
 		Assert.Equal(2, library.VisibleBooks.Count);
 		Assert.Equal("Permanently delete 2 books and its stored EPUB content?", Assert.Single(TestDialogs.Alerts).Message);
-	}
-
-	[UIFact]
-	public async Task PullToRefresh_ReloadsTheCatalog()
-	{
-		LibraryViewModel library = await OpenLibraryAsync();
-		LibraryPage page = await TestApp.WaitForPageAsync<LibraryPage>();
-		await TestApp.GetService<IBookImportService>().ImportLocalFileAsync(TestEpub.Write("Late arrival"));
-
-		// LoadCommand belongs to the page's RefreshView, so it is driven the way a pull does it:
-		// invoked directly, the busy state it sets re-triggers the RefreshView, whose second run
-		// cancels the first.
-		RefreshView refresh = page.GetVisualTreeDescendants().OfType<RefreshView>().Single();
-		refresh.IsRefreshing = true;
-
-		await Wait.UntilAsync(() => VisibleTitles(library).SequenceEqual(["Late arrival"]) && !library.IsBusy, "the refresh to reload the library");
-		Assert.False(refresh.IsRefreshing);
 	}
 
 	[UIFact]

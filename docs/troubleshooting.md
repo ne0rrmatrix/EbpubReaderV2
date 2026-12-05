@@ -64,7 +64,7 @@ The test app reports results back over TCP port 16384. Allow it through the fire
 
 ### The device test app crashes
 
-Look in `%TEMP%\DisplayBook.DeviceTests.crash.log`. Under the coverage profiler, the page tests intermittently hit a native access violation in WinUI, and `tools/coverage.ps1` retries for that; see [Testing](testing.md#coverage).
+Look in `%TEMP%\DisplayBook.DeviceTests.crash.log`. On Windows, an access violation in WinUI's `Microsoft.UI.Xaml.Controls.dll` is what LibraryPage's pull-to-refresh used to cause; see [Testing](testing.md#running-them). To find the native call that crashes, run the app under `cdb` (from WinDbg, `winget install Microsoft.WinDbg`): `cdb -G -c "sxe -c \"kn 60\" av; g" DisplayBook.DeviceTests.exe <folder>esults.xml <category index>`, with the folder holding the `devicetestcategories.txt` that a `-1` run writes.
 
 ### Reader tests can't find a browser
 

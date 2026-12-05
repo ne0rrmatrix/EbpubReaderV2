@@ -11,6 +11,7 @@ namespace DisplayBook.DeviceTests.Tests;
 /// a session has to survive an app restart, and signing out or a rejected refresh has to clear it.
 /// HTTP is stubbed; the secure storage is the platform's real one, scoped to this test app.
 /// </summary>
+[Category(TestCategory.FirebaseAuth)]
 public class FirebaseAuthServiceTests : AppDataTest
 {
 	// The secure-storage key the refresh token is persisted under. Renaming it signs every

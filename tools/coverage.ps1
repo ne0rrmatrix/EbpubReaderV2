@@ -8,20 +8,17 @@
 	  coverage.xml          merged report, Visual Studio XML format (pass to SonarCloud as
 	                        sonar.cs.vscoveragexml.reportsPaths)
 	  unit.xml              DisplayBook.Tests only
-	  device-windows-*.xml  DisplayBook.DeviceTests on Windows only, one per batch (see below)
+	  device-windows-*.xml  DisplayBook.DeviceTests on Windows only, one per test category and attempt
 	  reader-js/lcov.info   EpubText.js, from tests/DisplayBook.ReaderTests (pass to SonarCloud as
 	                        sonar.javascript.lcov.reportPaths)
 
-	The device tests run by calling the DeviceRunners CLI directly (the same command that
-	"dotnet test -f net11.0-windows10.0.19041.0" runs), so dotnet-coverage profiles the CLI and the
-	test app it starts rather than MSBuild. They run in batches, each in its own app process. When the
-	code runs slower (under the profiler, or instrumented), the page tests intermittently hit a
-	native access violation in WinUI (Microsoft.UI.Xaml.Controls.dll); a full run without it passes.
-	So a batch whose app crashes part way is run again, up to three times, and coverage from every
-	attempt (the profiler keeps what it collected before the crash) is merged. If it crashes every
-	time, the batch is run once more without coverage to prove its tests pass, with a warning.
-	A batch with a failing test fails the run straight away. Coverage from Android/iOS/Mac Catalyst device runs is not
-	collected; their platform-specific code is not part of a Windows analysis anyway.
+	The device tests run through tools/device-tests/windows.ps1, one test category per app process, each
+	under dotnet-coverage. A category whose app crashes (the library page tests used to, through a WinUI
+	pull-to-refresh bug, see docs/testing.md) is launched again, up to three times, and coverage from every
+	attempt (the profiler keeps what it collected before the crash) is merged. If it crashes every time, the category runs once more without
+	coverage to prove its tests pass, with a warning. A failing test fails the run. Coverage from
+	Android/iOS/Mac Catalyst device runs is not collected; their platform-specific code is not part of a
+	Windows analysis anyway.
 
 .PARAMETER SkipDeviceTests
 	Skip the Windows device tests.
@@ -45,25 +42,8 @@ $root = Split-Path $PSScriptRoot -Parent
 $settings = Join-Path $PSScriptRoot 'dotnet-coverage.settings.xml'
 $output = Join-Path $root 'artifacts/coverage'
 $unitProject = Join-Path $root 'tests/DisplayBook.Tests/DisplayBook.Tests.csproj'
-$deviceProject = Join-Path $root 'tests/DisplayBook.DeviceTests/DisplayBook.DeviceTests.csproj'
 $readerTests = Join-Path $root 'tests/DisplayBook.ReaderTests'
-$windowsFramework = 'net11.0-windows10.0.19041.0'
 $configuration = 'Debug'
-
-# True when a DeviceRunners run finished (its event stream ends with "end"); throws when a test failed.
-function Test-DeviceRun([string] $batch, [string] $resultsDirectory) {
-	$trx = Get-ChildItem $resultsDirectory -Filter *.trx -ErrorAction SilentlyContinue | Select-Object -First 1
-	if ($trx) {
-		[xml] $results = Get-Content $trx.FullName
-		$failed = [int]$results.TestRun.ResultSummary.Counters.failed
-		if ($failed -gt 0) {
-			throw "$failed $batch device test(s) failed; see $($trx.FullName)."
-		}
-	}
-
-	$events = Join-Path $resultsDirectory 'tcp-test-events.jsonl'
-	return (Test-Path $events) -and [bool](Select-String -Path $events -Pattern '"type":"end"' -SimpleMatch -Quiet)
-}
 
 function Invoke-Checked {
 	# Its job is to show progress in the console, so Write-Host is what it should use.
@@ -95,53 +75,12 @@ try {
 	$reports += $unitReport
 
 	if (-not $SkipDeviceTests) {
-		Invoke-Checked 'Building Windows device tests' { dotnet build $deviceProject -f $windowsFramework -c $configuration }
-
-		# Ask MSBuild for the DeviceRunners CLI and the built app rather than hard-coding package paths.
-		$properties = dotnet msbuild $deviceProject -p:TargetFramework=$windowsFramework -p:Configuration=$configuration `
-			-getProperty:_DeviceRunnersCommand -getProperty:TargetPath | Out-String | ConvertFrom-Json
-		$cli = $properties.Properties._DeviceRunnersCommand
-		$app = [IO.Path]::ChangeExtension($properties.Properties.TargetPath, '.exe')
-		if (-not (Test-Path $cli)) { throw "DeviceRunners CLI not found at '$cli'." }
-		if (-not (Test-Path $app)) { throw "Device-test app not found at '$app'." }
-
-		# Every test is in exactly one batch.
-		$pages = 'DisplayBook.DeviceTests.Tests.Pages.'
-		$batches = [ordered]@{
-			'services' = "FullyQualifiedName!~$pages"
-			'reader'   = "FullyQualifiedName~${pages}ReaderPageTests"
-			'library'  = "FullyQualifiedName~${pages}LibraryPageTests"
-			'pages'    = "FullyQualifiedName~$pages&FullyQualifiedName!~${pages}ReaderPageTests&FullyQualifiedName!~${pages}LibraryPageTests"
+		Invoke-Checked 'Running Windows device tests under coverage' {
+			& (Join-Path $PSScriptRoot 'device-tests/windows.ps1') -Configuration $configuration `
+				-Results (Join-Path $output 'device-test-results') -Attempts 3 `
+				-CoverageSettings $settings -CoverageDirectory $output
 		}
-		foreach ($batch in $batches.GetEnumerator()) {
-			$completed = $false
-			for ($attempt = 1; $attempt -le 3 -and -not $completed; $attempt++) {
-				$deviceReport = Join-Path $output "device-windows-$($batch.Key)-$attempt.xml"
-				$deviceResults = Join-Path $output "device-test-results/$($batch.Key)-$attempt"
-				Write-Host "==> Running Windows device tests under coverage ($($batch.Key), attempt $attempt)" -ForegroundColor Cyan
-				dotnet dotnet-coverage collect --settings $settings --output-format xml --output $deviceReport `
-					"`"$cli`" windows test --app `"$app`" --results-directory `"$deviceResults`" --logger trx --data-timeout 300 --filter `"$($batch.Value)`"" |
-					Select-String -Pattern '^\s*\[FAIL\]|Results: Total=' | ForEach-Object { Write-Host $_.Line }
-				if (Test-Path $deviceReport) {
-					$reports += $deviceReport
-				}
-				$completed = Test-DeviceRun $batch.Key $deviceResults
-				if (-not $completed) {
-					Write-Warning "The device-test app crashed during the $($batch.Key) tests (attempt $attempt)."
-				}
-			}
-
-			if (-not $completed) {
-				$deviceResults = Join-Path $output "device-test-results/$($batch.Key)-without-coverage"
-				Write-Host "==> Running Windows device tests without coverage ($($batch.Key))" -ForegroundColor Cyan
-				& $cli windows test --app $app --results-directory $deviceResults --logger trx --data-timeout 300 --filter $batch.Value |
-					Select-String -Pattern '^\s*\[FAIL\]|Results: Total=' | ForEach-Object { Write-Host $_.Line }
-				if (-not (Test-DeviceRun $batch.Key $deviceResults)) {
-					throw "The device-test app crashed during the $($batch.Key) tests even without coverage."
-				}
-				Write-Warning "The $($batch.Key) tests pass, but crashed under coverage every time; their coverage is partial."
-			}
-		}
+		$reports += @(Get-ChildItem $output -Filter 'device-windows-*.xml' | ForEach-Object FullName)
 	}
 
 	$merged = Join-Path $output 'coverage.xml'

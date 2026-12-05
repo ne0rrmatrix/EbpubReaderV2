@@ -11,6 +11,7 @@ namespace DisplayBook.DeviceTests.Tests;
 /// for the states the OPDS page tests don't reach: the preparing phase, failures, and per-row
 /// cancel and retry.
 /// </summary>
+[Category(TestCategory.DownloadCenter)]
 public class DownloadCenterViewModelTests : AppDataTest
 {
 	static DownloadCenterViewModel Downloads => TestApp.GetService<DownloadCenterViewModel>();

@@ -7,6 +7,7 @@ namespace DisplayBook.DeviceTests.Tests;
 /// The key lookup order: environment variable, then the <see cref="Preferences"/> entry, then the
 /// bundled asset. This app bundles no key asset, so that last step always finds nothing.
 /// </summary>
+[Category(TestCategory.GoogleBooksOptions)]
 public sealed partial class GoogleBooksOptionsTests : AppDataTest, IDisposable
 {
 	const string environmentVariable = "DISPLAYBOOK_GOOGLE_BOOKS_API_KEY";

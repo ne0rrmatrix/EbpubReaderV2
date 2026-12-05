@@ -5,6 +5,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/DisplayBook.DeviceTests/DisplayBook.DeviceTests.csproj" />
+    <Project Path="tests/DisplayBook.DeviceTests.Runners/DisplayBook.DeviceTests.Runners.csproj" />
+    <Project Path="tests/DisplayBook.DeviceTests.Runners.SourceGen/DisplayBook.DeviceTests.Runners.SourceGen.csproj" />
     <Project Path="tests/DisplayBook.Tests/DisplayBook.Tests.csproj" />
   </Folder>
 </Solution>

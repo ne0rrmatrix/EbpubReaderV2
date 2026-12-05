@@ -11,6 +11,7 @@ namespace DisplayBook.DeviceTests.Tests;
 /// mDNS discovery with the network query replaced: each scan answers with the next scripted list
 /// of hosts (the last one repeats), so what a Calibre responder advertises can be controlled.
 /// </summary>
+[Category(TestCategory.BonjourDiscovery)]
 public sealed partial class BonjourDiscoveryServiceTests : IDisposable
 {
 	readonly List<Func<IReadOnlyList<IZeroconfHost>>> scans = [];

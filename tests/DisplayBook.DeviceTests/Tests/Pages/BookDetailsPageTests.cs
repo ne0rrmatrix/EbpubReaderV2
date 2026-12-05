@@ -12,6 +12,7 @@ namespace DisplayBook.DeviceTests.Tests.Pages;
 /// The details page's metadata update through the real BookMetadataService: Google Books and Open
 /// Library answered from the fixtures DisplayBook.Tests uses, and the cover from the fake network.
 /// </summary>
+[Category(TestCategory.BookDetailsPage)]
 public class BookDetailsPageTests : AppDataTest
 {
 	static readonly byte[] coverPng = Convert.FromBase64String(

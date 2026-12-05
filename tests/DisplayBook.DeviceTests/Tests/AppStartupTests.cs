@@ -6,6 +6,7 @@ using DisplayBook.DeviceTests.Support;
 namespace DisplayBook.DeviceTests.Tests;
 
 /// <summary>DisplayBook.App's own startup: its composition root and its Application class.</summary>
+[Category(TestCategory.AppStartup)]
 public class AppStartupTests : AppDataTest
 {
 	[UIFact]

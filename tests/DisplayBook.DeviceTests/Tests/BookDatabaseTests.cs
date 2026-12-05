@@ -6,6 +6,7 @@ using Microsoft.Data.Sqlite;
 
 namespace DisplayBook.DeviceTests.Tests;
 
+[Category(TestCategory.BookDatabase)]
 public sealed partial class BookDatabaseTests : AppDataTest, IDisposable
 {
 	static readonly DateTimeOffset importedAt = new(2026, 10, 1, 8, 0, 0, TimeSpan.Zero);

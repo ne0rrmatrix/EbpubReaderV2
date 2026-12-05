@@ -10,7 +10,7 @@ DisplayBook has three test suites, a coverage script that runs them all, and CI 
 
 ```powershell
 dotnet test .\tests\DisplayBook.Tests\DisplayBook.Tests.csproj
-dotnet test .\tests\DisplayBook.DeviceTests\DisplayBook.DeviceTests.csproj -f net11.0-windows10.0.19041.0
+.\tools\device-tests\windows.ps1
 cd .\tests\DisplayBook.ReaderTests; npm ci; npx playwright install chromium; npx playwright test
 ```
 
@@ -32,38 +32,48 @@ dotnet test .\tests\DisplayBook.Tests\DisplayBook.Tests.csproj --filter "FullyQu
 
 ## Device tests
 
-`DisplayBook.DeviceTests` runs xUnit inside a MAUI app on the device itself, so code that calls MAUI platform APIs is tested against the real platform implementations. The design follows CommunityToolkit.Maui's device tests ([CommunityToolkit/Maui#3344](https://github.com/CommunityToolkit/Maui/pull/3344)), using the [DeviceRunners](https://github.com/mattleibow/DeviceRunners) packages rather than a vendored copy of dotnet/maui's runner.
+`DisplayBook.DeviceTests` runs xUnit inside a MAUI app on the device itself, so code that calls MAUI platform APIs is tested against the real platform implementations. It is built the way [CommunityToolkit.Maui's device tests](https://github.com/CommunityToolkit/Maui/tree/main/src/CommunityToolkit.Maui.DeviceTests) are: dotnet/maui's own device-test runner, copied into `tests/DisplayBook.DeviceTests.Runners` (see its README), started by [XHarness](https://github.com/dotnet/xharness) on Android, iOS and Mac Catalyst. dotnet/maui doesn't publish its runner as a package.
 
 ### Running them
 
-`dotnet test` builds the app, launches it, runs every test, receives the results over TCP on port 16384, and closes it. Run one platform at a time:
+One script per platform, in `tools/device-tests`. Each builds the app, runs the tests and prints a summary; the xUnit results and logs go to `artifacts/device-tests/<platform>`.
 
 ```powershell
-dotnet test .\tests\DisplayBook.DeviceTests\DisplayBook.DeviceTests.csproj -f net11.0-windows10.0.19041.0
-dotnet test .\tests\DisplayBook.DeviceTests\DisplayBook.DeviceTests.csproj -f net11.0-android        # a booted emulator or connected device
-dotnet test .\tests\DisplayBook.DeviceTests\DisplayBook.DeviceTests.csproj -f net11.0-ios            # on a Mac, with a booted simulator
-dotnet test .\tests\DisplayBook.DeviceTests\DisplayBook.DeviceTests.csproj -f net11.0-maccatalyst    # on a Mac
+.\tools\device-tests\windows.ps1
+.\tools\device-tests\android.ps1                     # a booted emulator or one connected device
+pwsh tools/device-tests/apple.ps1 -Platform ios           # on a Mac; XHarness picks a simulator
+pwsh tools/device-tests/apple.ps1 -Platform maccatalyst   # on a Mac
 ```
 
-- **Always pass `-f`.** Without it, `dotnet test` tries every platform, including ones this machine can't run.
-- **Options.** `--filter` works as usual (`--filter "FullyQualifiedName~BookDatabaseTests"`), and `--logger trx` writes `test-results/test-results.trx`.
-- **Firewall prompt.** The first Windows run may ask to allow the results connection.
-- **Debugging.** Started from the IDE or by hand, the app shows the visual runner instead, where tests can be run and inspected one at a time.
+- **One category.** Every test class has a category (`[Category(TestCategory.X)]`). Run one with `-TestFilter 'Category=ReaderPage'`, or leave some out with `-TestFilter 'SkipCategories=ReaderPage,LibraryPage'`.
+- **Windows runs each category in a process of its own.** The app is its own headless runner there: `DisplayBook.DeviceTests.exe <results.xml> -1` lists the categories and `DisplayBook.DeviceTests.exe <results.xml> <index>` runs one. A category whose app crashes is launched again, so a crash costs only that category. The library page tests used to crash this way, with an access violation in WinUI's `Microsoft.UI.Xaml.Controls.dll`: a use-after-free in WinUI's pull-to-refresh (`ScrollViewerIRefreshInfoProviderDefaultAnimationHandler`), whose 100 ms "refresh completed" animation could call back after the control was freed. LibraryPage no longer has a `RefreshView`; don't add one back. Its log, `results_<Category>.log` next to the results, names the last test that started (`[STRT]`).
+- **Android, iOS and Mac Catalyst run through XHarness**, a local tool (`dotnet-tools.json`) from the public dotnet-eng feed, which `NuGet.config` maps it to. On Android it installs the APK and runs the generated `com.ahdf.displaybook.devicetests.TestInstrumentation`; the Debug APK is built with `EmbedAssembliesIntoApk=true`, since XHarness doesn't do Fast Deployment.
+- **Exit codes** use XHarness's vocabulary on every platform: 0 passed, 1 test failures, 4 app not built, 70 timed out, 71 build failure, 80 app crash, 94 no results or no tests ran. The results file decides, not the runner's exit code: XHarness reports success for some crashes, and the Windows app ends itself with -1.
+- **Not `dotnet test`.** The project is not a test project (`IsTestProject` is false), so `dotnet test` on the solution leaves it out.
+- **Debugging.** Started from the IDE or by hand, the app shows the visual runner instead, where tests can be run and inspected one at a time. On Android, the page tests take over the runner's only window, so restart the app to run more by hand afterwards.
 
 ### How the test app is built
 
-- **All of DisplayBook.App is compiled in.** The app is an executable, so it can't be referenced; the test project includes its `.cs` and `.xaml` files instead, with each platform's files added for that platform. On Android, the app's own `MainActivity` is the test app's launcher too.
+- **The runner writes the entry points.** Its source generator (`tests/DisplayBook.DeviceTests.Runners.SourceGen`) generates `MainApplication`, the headless `TestActivity` and `TestInstrumentation` on Android, and `Program.Main` with the visual and headless app delegates on iOS and Mac Catalyst. On Android, DisplayBook.App's own `MainActivity` stays the launcher (`SKIP_VISUAL_RUNNER_ACTIVITY_GENERATION`), because the reader and the book picker cast the current activity to it. iOS and Mac Catalyst use the runner's `MauiTestSceneDelegate` (UIKit scene life cycle).
+- **All of DisplayBook.App is compiled in.** The app is an executable, so it can't be referenced; the test project includes its `.cs` and `.xaml` files instead, with each platform's files added for that platform.
 - **The app's own registrations.** The test app's `MauiProgram` calls `AddDisplayBook()`, so pages, view models and services come from the same registrations and Shell routes the app uses. It then replaces everything that reaches beyond the device:
   - Every named `HttpClient` goes to an in-memory `FakeServer` (`FakeNetwork.Opds`, `.Firebase`, `.GoogleBooks`, `.OpenLibrary`, `.Default`). `FakeCalibre` and `FakeFirebase` set up realistic servers on them.
   - The file and folder pickers are `FakeBookPicker`, and mDNS discovery is `FakeBonjourDiscovery`.
   - Alerts, action sheets and prompts are answered by `TestDialogs`, through the keyed services MAUI 10 checks before showing a dialog. Queue an answer with `TestDialogs.AnswerNextAlert(true)`; with none queued, an alert is declined.
-- **Pages run in the real app shell.** `TestApp.GetShellAsync()` opens DisplayBook.App's `AppShell` in a second window that stays open for the whole run. View models' `Shell.Current` calls reach it, because it is the only window holding a Shell. Navigate with `TestApp.GoToAsync<TPage>(route)` and reset with `TestApp.ResetNavigationAsync()`. The app's colours and named styles are loaded into the test app's resources; its implicit styles are not, because they break the runner's own UI.
+- **Pages run in the real app shell.** `TestApp.GetShellAsync()` shows DisplayBook.App's `AppShell` in a .NET MAUI window that stays for the whole run. View models' `Shell.Current` calls reach it, because it is the only window holding a Shell. Where the window comes from depends on the platform (`Support/TestApp.*.cs`):
+  - **Windows:** the headless runner runs inside the visual runner's MAUI app, and the shell takes over its window. With a second window, `Shell.Current` would pick whichever window is activated, and throw whenever another app on the desktop had the focus. Started by hand, the visual runner keeps its window and the shell gets a second one.
+  - **Android:** the test activity's own window, which can't have a second. The runner's `MauiTestActivity` is a `MauiAppCompatActivity` for this (the one DisplayBook change to the copied runner).
+  - **iOS and Mac Catalyst:** a `UIWindow` of its own in the runner's scene, attached to a new MAUI `Window`, as CommunityToolkit.Maui's `MauiWindowHostTestBase` hosts pages: the headless runner's window is not a MAUI window.
+
+  Navigate with `TestApp.GoToAsync<TPage>(route)` and reset with `TestApp.ResetNavigationAsync()`. The app's colours and named styles are loaded into the shell's application's resources; its implicit styles are not, because they break the runner's own UI.
 
 ### Writing device tests
 
 - **Start from a clean sandbox.** Derive from `AppDataTest`. Each test then starts from `AppDataSandbox.ResetAsync()`: no library, database rows, OPDS servers, downloads, stored sign-in or fake state. The app's DI singletons hold state of their own, so the reset clears them through their APIs. Because the tests share process-wide state, they don't run in parallel.
 - **Keep the test app's id distinct.** `AppDataSandbox` refuses to run unless the process is the test app (`ApplicationId` `com.ahdf.displaybook.devicetests`). Keep that id different from DisplayBook.App's; it is what keeps these tests away from a real library.
-- **UI tests.** Tests that touch pages or the UI thread use `[UIFact]`/`[UITheory]`. Wait for asynchronous UI with `Wait.UntilAsync`, which keeps the dispatcher running.
+- **A category for every class.** Put `[Category(TestCategory.X)]` on each test class, with a constant from `Support/TestCategory.cs` (add one for a new class). `InfrastructureTests` fails if a class has none, two, or a string that isn't a constant: on Windows a test outside a category would never run.
+- **UI tests.** Tests that touch pages or the UI thread use `[UIFact]` (`Support/UIFactAttribute.cs`), which runs the test case on the UI thread, constructor and cleanup included. Wait for asynchronous UI with `Wait.UntilAsync`, which keeps the dispatcher running; give it a `Func<string>` description to report the state it saw when it times out.
+- **Don't assume one platform's timing.** The same test runs on Windows, Android, iOS and Mac Catalyst. For example, the reader reports its theme again whenever it restyles, which on Android happens after a book opens, when the safe-area insets settle; the bridge test sends a theme name the reader never uses, rather than counting every report.
 - **Waits are assertions.** `Wait.UntilAsync` fails the test when its condition never holds, so it is an assertion. It is marked `[AssertionMethod]` (`Support/AssertionMethodAttribute.cs`) so SonarQube Cloud counts it as one, including through `TestApp.WaitForPageAsync`. Don't add assertions that repeat what a wait already checked; assert only what the test hasn't proved yet.
 - **Test books.** `TestEpub.Write` makes small valid EPUBs; different titles give different content hashes.
 - **No network.** No test should need the network; set up routes on `FakeNetwork` instead.
@@ -100,7 +110,7 @@ It runs the unit tests and the Windows device tests under `dotnet-coverage` (a l
 | `unit.xml`, `device-windows-*.xml` | The per-suite reports it merges |
 | `reader-js/lcov.info` | `EpubText.js` coverage, read by SonarQube Cloud |
 
-The device tests run in batches, each in its own app process. Under the profiler, the page tests intermittently hit a native access violation in WinUI's `Microsoft.UI.Xaml.Controls.dll`, though a run without the profiler passes. A batch whose app crashes is run again, and if it crashes every time, it is run once without coverage to prove its tests pass. A failing test fails the run straight away.
+The device tests run through `tools/device-tests/windows.ps1`, one category per app process, each under `dotnet-coverage`. A category whose app crashes is launched again, up to three times (coverage from every attempt is merged), and if it crashes every time, it is run once without coverage to prove its tests pass, with a warning. A failing test fails the run.
 
 ## Continuous integration
 
@@ -115,6 +125,15 @@ The device tests run in batches, each in its own app process. Under the profiler
 Pull requests from Dependabot and from forks get no repository secrets. Without `SONAR_TOKEN` the workflow skips steps 2 and 5 (with a warning on the run) and still builds and tests. To analyze Dependabot PRs too, add `SONAR_TOKEN` as a Dependabot secret as well (Settings > Secrets and variables > Dependabot).
 
 Platform-only code that no test here can run (Android, iOS and Mac files and folders, the app's platform entry points), the tests themselves, and `tools/` are excluded from coverage. Results are on [SonarQube Cloud](https://sonarcloud.io/project/overview?id=ne0rrmatrix_EbpubReaderV2).
+
+`.github/workflows/device-tests.yml` runs the device tests on the other platforms, on the same events, with the same scripts:
+
+| Job | Runner | What it does |
+| --- | --- | --- |
+| Android API 36 | `ubuntu-24.04` | Enables KVM, builds the APK, boots an x86_64 emulator (`reactivecircus/android-emulator-runner`) and runs `android.ps1` |
+| iOS Simulator, Mac Catalyst | `xcode-27` (GitHub's macOS image with Xcode 27) | Selects Xcode 27.2, the version the .NET 11 iOS and Mac Catalyst workloads build with, and runs `apple.ps1` |
+
+Each job uploads `artifacts/device-tests/` (the xUnit results, XHarness's logs and logcat). Run it by hand from the Actions tab, with an optional TestFilter.
 
 ## Checking for SonarQube Cloud issues before pushing
 

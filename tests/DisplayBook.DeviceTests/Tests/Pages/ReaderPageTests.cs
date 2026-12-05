@@ -16,6 +16,7 @@ namespace DisplayBook.DeviceTests.Tests.Pages;
 /// JavaScript exactly the way the reader sends them, by navigating to displaybook://bridge.
 /// Synced reading positions come from the fake Firebase server.
 /// </summary>
+[Category(TestCategory.ReaderPage)]
 public class ReaderPageTests : AppDataTest
 {
 	static readonly TimeSpan readerTimeout = TimeSpan.FromSeconds(60);
@@ -152,6 +153,9 @@ public class ReaderPageTests : AppDataTest
 	public async Task BridgeMessages_RaiseTheMatchingEvents()
 	{
 		OpenReader open = await OpenAsync(await ImportBookAsync());
+		// The reader also reports its own theme whenever it restyles (on Android when the safe-area
+		// insets settle after the book opens), so the test sends a theme name the reader never uses.
+		const string sentTheme = "device-test-theme";
 		List<string> themes = [];
 		List<bool> chrome = [];
 		List<string> errors = [];
@@ -161,7 +165,7 @@ public class ReaderPageTests : AppDataTest
 		open.Reader.ReaderError += (_, error) => errors.Add(error);
 		open.Reader.SettingsRequested += (_, _) => settingsRequests++;
 
-		await SendBridgeMessageAsync(open.Reader, "themeChanged", "{ theme: 'night' }");
+		await SendBridgeMessageAsync(open.Reader, "themeChanged", "{ theme: '" + sentTheme + "' }");
 		await SendBridgeMessageAsync(open.Reader, "themeChanged", "{ theme: '' }");
 		await SendBridgeMessageAsync(open.Reader, "chromeVisibilityChanged", "{ visible: true }");
 		await SendBridgeMessageAsync(open.Reader, "chromeVisibilityChanged", "{ visible: 'yes' }");
@@ -173,8 +177,11 @@ public class ReaderPageTests : AppDataTest
 		await NavigateBridgeAsync(open.Reader, "'?message=' + encodeURIComponent('{ not json')");
 		await NavigateBridgeAsync(open.Reader, "'?other=1'");
 
-		await Wait.UntilAsync(() => errors.Count == 4 && themes.Count == 1 && chrome.Count == 1 && settingsRequests == 1, "every bridge message to be handled");
-		Assert.Equal(["night"], themes);
+		await Wait.UntilAsync(
+			() => errors.Count == 4 && themes.Contains(sentTheme) && chrome.Count == 1 && settingsRequests == 1,
+			() => $"every bridge message to be handled (errors: [{string.Join(" | ", errors)}], themes: [{string.Join(", ", themes)}], chrome: {chrome.Count}, settings requests: {settingsRequests})");
+		Assert.Single(themes, theme => theme == sentTheme);
+		Assert.DoesNotContain(string.Empty, themes);
 		Assert.Equal([true], chrome);
 		Assert.Equal("Chapter failed to render.", errors[0]);
 		Assert.Equal("The reader could not open the publication.", errors[1]);

@@ -54,6 +54,7 @@ public abstract class OpdsPageTest : AppDataTest
 	}
 }
 
+[Category(TestCategory.OpdsServersPage)]
 public class OpdsServersPageTests : OpdsPageTest
 {
 	static FakeBonjourDiscovery Discovery => (FakeBonjourDiscovery)TestApp.GetService<IBonjourDiscoveryService>();
@@ -193,6 +194,7 @@ public class OpdsServersPageTests : OpdsPageTest
 	}
 }
 
+[Category(TestCategory.OpdsCatalogPage)]
 public class OpdsCatalogPageTests : OpdsPageTest
 {
 	[UIFact]
@@ -369,6 +371,7 @@ public class OpdsCatalogPageTests : OpdsPageTest
 	}
 }
 
+[Category(TestCategory.OpdsBookPage)]
 public class OpdsBookPageTests : OpdsPageTest
 {
 	static async Task<OpdsBookViewModel> OpenBookFromCatalogAsync(string title)
