@@ -51,6 +51,16 @@
 		<TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.19041.0</TargetPlatformMinVersion>
 	</PropertyGroup>
 
+	<!-- Mac Catalyst signing, opt-in from the gitignored Signing.local.props (see Signing.local.props.example):
+	     signed, the test app gets a keychain access group, which SecureStorage needs on Mac Catalyst. -->
+	<Import Project="Signing.local.props" Condition="Exists('Signing.local.props')" />
+	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and '$(MacCatalystCodesignKey)' != '' and '$(MacCatalystCodesignProvision)' != ''">
+		<EnableCodeSigning>true</EnableCodeSigning>
+		<CodesignKey>$(MacCatalystCodesignKey)</CodesignKey>
+		<CodesignProvision>$(MacCatalystCodesignProvision)</CodesignProvision>
+		<CodesignEntitlements>Platforms\MacCatalyst\Entitlements.Signed.plist</CodesignEntitlements>
+	</PropertyGroup>
+
 	<Import Project="..\DisplayBook.DeviceTests.Runners\DisplayBook.DeviceTests.Runners.props" />
 
 	<ItemGroup>
