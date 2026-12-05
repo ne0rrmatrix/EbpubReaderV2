@@ -5,6 +5,7 @@ using DisplayBook.App.Services;
 using DisplayBook.App.ViewModels;
 using DisplayBook.App.Views;
 using DisplayBook.DeviceTests.Support;
+using DisplayBook.Viewer.Bridge;
 using DisplayBook.Viewer.Controls;
 using DisplayBook.Viewer.Models;
 
@@ -63,8 +64,25 @@ public class ReaderPageTests : AppDataTest
 		return new OpenReader(page, reader, viewModel, book);
 	}
 
-	static Task SendBridgeMessageAsync(EpubReaderView reader, string type, string payloadJson = "{}") =>
-		NavigateBridgeAsync(reader, $"'?message=' + encodeURIComponent(JSON.stringify({{ type: '{type}', payload: {payloadJson} }}))");
+	/// <summary>
+	/// Sends a bridge message as EpubText.js's notifyNative does, and waits for the reader to receive it. A bridge
+	/// navigation started while the previous one is still pending replaces it, so messages go one at a time.
+	/// </summary>
+	static async Task SendBridgeMessageAsync(EpubReaderView reader, string type, string payloadJson = "{}")
+	{
+		bool received = false;
+		void OnMessageReceived(object? sender, ReaderMessageEventArgs e) => received |= e.Message.Type == type;
+		reader.MessageReceived += OnMessageReceived;
+		try
+		{
+			await NavigateBridgeAsync(reader, $"'?message=' + encodeURIComponent(JSON.stringify({{ type: '{type}', payload: {payloadJson} }}))");
+			await Wait.UntilAsync(() => received, $"the reader to receive the {type} bridge message");
+		}
+		finally
+		{
+			reader.MessageReceived -= OnMessageReceived;
+		}
+	}
 
 	static async Task NavigateBridgeAsync(EpubReaderView reader, string queryExpression) =>
 		await reader.FindByName<WebView>("ReaderWebView").EvaluateJavaScriptAsync($"window.location.href = 'displaybook://bridge' + {queryExpression}; 'sent'");
@@ -174,7 +192,9 @@ public class ReaderPageTests : AppDataTest
 		await SendBridgeMessageAsync(open.Reader, "readerError", "{ message: '' }");
 		await SendBridgeMessageAsync(open.Reader, "openExternalLink", "{ url: 'ftp://example.invalid/book' }");
 		await SendBridgeMessageAsync(open.Reader, "somethingNew");
+		// These two never reach MessageReceived, only ReaderError, so wait for each error in turn.
 		await NavigateBridgeAsync(open.Reader, "'?message=' + encodeURIComponent('{ not json')");
+		await Wait.UntilAsync(() => errors.Count == 3, "the reader to reject the invalid JSON");
 		await NavigateBridgeAsync(open.Reader, "'?other=1'");
 
 		await Wait.UntilAsync(

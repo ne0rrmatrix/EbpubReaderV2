@@ -39,7 +39,8 @@ public partial class EpubReaderView : ContentView
 	/// Bound separately from <see cref="shellReadyTimeout"/>: this one only covers a single
 	/// already-loaded round trip into JS, so it can be short. It exists so a WebView whose web
 	/// content process is gone -- which is exactly what the probe is trying to detect -- can't hang
-	/// the probe instead of answering it.
+	/// the probe instead of answering it. The publication send (<c>loadPublication</c>, which returns
+	/// as soon as it has started the book's load) is bounded by it for the same reason.
 	/// </summary>
 	static readonly TimeSpan readerLivenessProbeTimeout = TimeSpan.FromSeconds(5);
 
@@ -199,14 +200,31 @@ public partial class EpubReaderView : ContentView
 			.PrepareAsync(publicationSource)
 			.WaitAsync(cancellationToken);
 
-		await assetHost.InitializeAsync(ReaderWebView, publicationSource, HandleNativeNavigationAsync, HandleDictionaryLookupRequested, cancellationToken);
-		isReadyForLocationChanges = false;
-		readerReadyReceived = false;
-		pendingStartLocator = null;
+		// The last attempt's timeout isn't caught, so the loop ends in a break or a throw.
+		for (int attempt = 1; attempt <= shellReadyAttempts; attempt++)
+		{
+			await assetHost.InitializeAsync(ReaderWebView, publicationSource, HandleNativeNavigationAsync, HandleDictionaryLookupRequested, cancellationToken);
+			isReadyForLocationChanges = false;
+			readerReadyReceived = false;
+			pendingStartLocator = null;
 
-		await EnsureReaderShellLoadedAsync(cancellationToken);
-		await SendLoadPublicationAsync(publication, cancellationToken);
-		
+			await EnsureReaderShellLoadedAsync(cancellationToken);
+			try
+			{
+				await SendLoadPublicationAsync(publication, cancellationToken);
+				break;
+			}
+			catch (TimeoutException) when (attempt < shellReadyAttempts)
+			{
+				// The WebView the shell was loaded in went away under the send: its handler was
+				// replaced (Android destroys the old WebView, which then never answers the script),
+				// or its web content process died. Start over on whichever WebView is current.
+				System.Diagnostics.Debug.WriteLine(
+					$"[EpubReaderView] the reader did not take the publication (attempt {attempt}); reloading the reader shell.");
+				ResetShellState();
+			}
+		}
+
 		loadedPublicationSource = publicationSource;
 		loadedPublicationOpfPath = opfPath;
 	}
@@ -297,7 +315,9 @@ public partial class EpubReaderView : ContentView
 		ReaderPublicationPayload payload = new(combinedHref, publication.Title, publication.Author, publication.Spine, publication.Toc, coverHref);
 		string json = JsonSerializer.Serialize(payload, ReaderJsonContext.Default.ReaderPublicationPayload);
 		string script = $"window.DisplayBookReader?.loadPublication({json});";
-		await ReaderWebView.EvaluateJavaScriptAsync(script);
+		// Bounded for the same reason as the shell wait: a script sent to a destroyed WebView never
+		// completes, and waiting on it forever would leave isLoading stuck on.
+		await ReaderWebView.EvaluateJavaScriptAsync(script).WaitAsync(readerLivenessProbeTimeout, cancellationToken);
 	}
 
 	[SuppressMessage("Minor Code Smell", "S2325:Methods and properties that don't access instance data should be static", Justification = generatedXamlFieldJustification)]
