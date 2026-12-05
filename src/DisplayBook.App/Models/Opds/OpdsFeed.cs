@@ -143,11 +143,11 @@ public sealed class Link
 	/// <summary>
 	/// OPDS 1.0/1.1 acquisition relation (opds-spec.org namespace identifier, not a URL target).
 	/// </summary>
-[SuppressMessage("Security", "S5649", Justification = "These are standard OPDS URI identifiers, not active network endpoints.")]
+	[SuppressMessage("Security", "S5332:Using clear-text protocols is security-sensitive", Justification = "An OPDS link relation: a name in URI form that the spec defines, never an address to connect to.")]
 	public const string RelAcquisition = "http://opds-spec.org/acquisition";
-	[SuppressMessage("Security", "S5649", Justification = "These are standard OPDS URI identifiers, not active network endpoints.")]
+	[SuppressMessage("Security", "S5332:Using clear-text protocols is security-sensitive", Justification = "An OPDS link relation: a name in URI form that the spec defines, never an address to connect to.")]
 	public const string RelSale = "http://opds-spec.org/sale";
-	[SuppressMessage("Security", "S5649", Justification = "These are standard OPDS URI identifiers, not active network endpoints.")]
+	[SuppressMessage("Security", "S5332:Using clear-text protocols is security-sensitive", Justification = "An OPDS link relation: a name in URI form that the spec defines, never an address to connect to.")]
 	public const string RelSample = "http://opds-spec.org/sample";
 	public string Href { get; set; } = string.Empty;
 

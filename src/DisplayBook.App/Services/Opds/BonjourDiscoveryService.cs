@@ -365,6 +365,7 @@ public sealed partial class BonjourDiscoveryService(ILogger<BonjourDiscoveryServ
 		return string.IsNullOrWhiteSpace(path) ? defaultOpdsPath : path;
 	}
 
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "S5332:Using clear-text protocols is security-sensitive", Justification = "Calibre's content server speaks plain HTTP on the local network, and mDNS doesn't advertise HTTPS; a server behind TLS is added by its https:// address instead.")]
 	static string BuildFeedUrl(string address, int port, string path)
 	{
 		path = path.Trim();

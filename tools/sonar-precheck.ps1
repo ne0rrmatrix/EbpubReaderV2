@@ -343,7 +343,24 @@ elseif ($scripts) {
 	foreach ($scriptFile in $scripts) {
 		$path = Join-Path $root $scriptFile
 		$scriptAst = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
-		foreach ($result in Invoke-ScriptAnalyzer -Path $path -Settings $settings) {
+		# PSScriptAnalyzer's PSUseCorrectCasing now and then throws a NullReferenceException in PowerShell's own
+		# command lookup (CommandInfo.Parameters), seen with 1.25.0. It reports that as a rule error, which this
+		# script's ErrorActionPreference would turn into a crash of the whole check. Collect rule errors instead,
+		# try the file again, and only warn if a rule still can't run on it.
+		$results = @()
+		$ruleErrors = @()
+		foreach ($attempt in 1..3) {
+			$results = @(Invoke-ScriptAnalyzer -Path $path -Settings $settings -ErrorAction SilentlyContinue -ErrorVariable ruleErrors)
+			if ($ruleErrors.Count -eq 0) {
+				break
+			}
+		}
+
+		if ($ruleErrors.Count -gt 0) {
+			Write-Warning "PSScriptAnalyzer couldn't run every rule on $scriptFile, so issues there may be missing: $($ruleErrors[0].Exception.Message)"
+		}
+
+		foreach ($result in $results) {
 			if ($result.RuleName -eq 'PSAvoidUsingWriteHost' -and -not (Test-InNonShowFunction $scriptAst $result.Extent.StartOffset)) {
 				continue
 			}
