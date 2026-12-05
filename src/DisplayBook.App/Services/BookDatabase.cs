@@ -20,8 +20,16 @@ public sealed partial class BookDatabase : IBookDatabase, IDisposable
                  Isbn, Asin, LocatorCharOffset
         """;
 
-	const string textColumnDdl = "TEXT NOT NULL DEFAULT ''";
-	const string charOffsetColumnDdl = "INTEGER NOT NULL DEFAULT -1";
+	// Columns added after the table was first created, each with the statement that adds it to an older database.
+	// The statements are complete literals: a column name can't be a query parameter, so nothing is formatted into them.
+	static readonly (string Column, string AddStatement)[] addedColumns =
+	[
+		("ContentHash", "ALTER TABLE Books ADD COLUMN ContentHash TEXT NOT NULL DEFAULT '';"),
+		("Isbn", "ALTER TABLE Books ADD COLUMN Isbn TEXT NOT NULL DEFAULT '';"),
+		("Asin", "ALTER TABLE Books ADD COLUMN Asin TEXT NOT NULL DEFAULT '';"),
+		("PreviousMetadataJson", "ALTER TABLE Books ADD COLUMN PreviousMetadataJson TEXT NOT NULL DEFAULT '';"),
+		("LocatorCharOffset", "ALTER TABLE Books ADD COLUMN LocatorCharOffset INTEGER NOT NULL DEFAULT -1;")
+	];
 
 	readonly SemaphoreSlim initializationLock = new(1, 1);
 	bool initialized;
@@ -284,11 +292,11 @@ public sealed partial class BookDatabase : IBookDatabase, IDisposable
                 );
                 """;
 			await command.ExecuteNonQueryAsync(cancellationToken);
-			await EnsureColumnAsync(connection, "ContentHash", textColumnDdl, cancellationToken);
-			await EnsureColumnAsync(connection, "Isbn", textColumnDdl, cancellationToken);
-			await EnsureColumnAsync(connection, "Asin", textColumnDdl, cancellationToken);
-			await EnsureColumnAsync(connection, "PreviousMetadataJson", textColumnDdl, cancellationToken);
-			await EnsureColumnAsync(connection, "LocatorCharOffset", charOffsetColumnDdl, cancellationToken);
+			foreach ((string column, string addStatement) in addedColumns)
+			{
+				await EnsureColumnAsync(connection, column, addStatement, cancellationToken);
+			}
+
 			await using SqliteCommand indexCommand = connection.CreateCommand();
 			indexCommand.CommandText = "CREATE UNIQUE INDEX IF NOT EXISTS IX_Books_ContentHash ON Books(ContentHash) WHERE ContentHash <> '';";
 			await indexCommand.ExecuteNonQueryAsync(cancellationToken);
@@ -444,7 +452,7 @@ public sealed partial class BookDatabase : IBookDatabase, IDisposable
 			reader.GetInt32(18));
 	}
 
-	static async Task EnsureColumnAsync(SqliteConnection connection, string column, string ddlType, CancellationToken cancellationToken)
+	static async Task EnsureColumnAsync(SqliteConnection connection, string column, string addStatement, CancellationToken cancellationToken)
 	{
 		await using SqliteCommand command = connection.CreateCommand();
 		command.CommandText = "PRAGMA table_info(Books);";
@@ -467,7 +475,7 @@ public sealed partial class BookDatabase : IBookDatabase, IDisposable
 		}
 
 		await using SqliteCommand alterCommand = connection.CreateCommand();
-		alterCommand.CommandText = $"ALTER TABLE Books ADD COLUMN {column} {ddlType};";
+		alterCommand.CommandText = addStatement;
 		await alterCommand.ExecuteNonQueryAsync(cancellationToken);
 	}
 

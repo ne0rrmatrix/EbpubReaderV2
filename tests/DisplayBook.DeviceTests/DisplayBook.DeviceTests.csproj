@@ -31,6 +31,8 @@
 		     and test data never cross into WinRT and this app is never trimmed or AOT-published; the
 		     app's own sources still get the warning from DisplayBook.App's build. -->
 		<NoWarn>$(NoWarn);CsWinRT1032</NoWarn>
+		<!-- TST1001 is the copied runner source generator's own progress logging (Debug builds only), not a finding. -->
+		<NoWarn>$(NoWarn);TST1001</NoWarn>
 
 		<ApplicationTitle>DisplayBook Device Tests</ApplicationTitle>
 		<!-- Must differ from DisplayBook.App's ApplicationId: it decides the app-data folder and the

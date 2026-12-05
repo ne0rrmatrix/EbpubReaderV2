@@ -23,37 +23,27 @@ public sealed partial class BookMetadataService(
 
 		List<Exception> failures = [];
 		bool anyProviderRespondedCleanly = false;
+		FetchedBookMetadata? result = null;
 
-		async Task<FetchedBookMetadata?> TryProviderAsync(string providerName, Func<Task<FetchedBookMetadata?>> call)
+		// Each source in turn, until one finds the book. A source that fails is noted and the next one tried.
+		foreach ((string providerName, Func<Task<FetchedBookMetadata?>> search) in Searches(book, isbn, apiKey, cancellationToken))
 		{
 			try
 			{
-				FetchedBookMetadata? providerResult = await call();
+				result = await search();
 				anyProviderRespondedCleanly = true;
-				return providerResult;
 			}
 			catch (Exception exception) when (exception is BookMetadataRateLimitedException or BookMetadataFetchException or HttpRequestException or TaskCanceledException)
 			{
 				Log.ProviderFailed(logger, exception, providerName, book.Id);
 				failures.Add(exception);
-				return null;
+			}
+
+			if (result is not null)
+			{
+				break;
 			}
 		}
-
-		FetchedBookMetadata? result = null;
-		if (isbn is not null)
-		{
-			result = await TryProviderAsync("Google Books (ISBN)", () => googleBooks.SearchByIsbnAsync(isbn, apiKey, cancellationToken));
-		}
-
-		result ??= await TryProviderAsync("Google Books (search)", () => googleBooks.SearchByTitleAuthorAsync(book.Title, book.Author, apiKey, cancellationToken));
-
-		if (result is null && isbn is not null)
-		{
-			result = await TryProviderAsync("Open Library (ISBN)", () => openLibrary.SearchByIsbnAsync(isbn, cancellationToken));
-		}
-
-		result ??= await TryProviderAsync("Open Library (search)", () => openLibrary.SearchByTitleAuthorAsync(book.Title, book.Author, cancellationToken));
 
 		stopwatch.Stop();
 
@@ -66,7 +56,8 @@ public sealed partial class BookMetadataService(
 		// A source that came back clean (even with no match) is stronger signal than an
 		// earlier hiccup elsewhere in the chain — report a genuine "not found" over a stale
 		// rate-limit/network error from a source that got successfully worked around.
-		if (anyProviderRespondedCleanly || failures.Count == 0)
+		// Otherwise every source failed, so there's at least one failure to report.
+		if (anyProviderRespondedCleanly)
 		{
 			Log.NoMatch(logger, book.Id, stopwatch.ElapsedMilliseconds);
 			return new BookMetadataFetchResult(BookMetadataFetchStatus.NotFound, null, stopwatch.Elapsed, "No match found on Google Books or Open Library.");
@@ -81,6 +72,26 @@ public sealed partial class BookMetadataService(
 		Exception lastFailure = failures[^1];
 		Log.AllSourcesFailed(logger, lastFailure, book.Id, stopwatch.ElapsedMilliseconds);
 		return new BookMetadataFetchResult(BookMetadataFetchStatus.NetworkError, null, stopwatch.Elapsed, lastFailure.Message);
+	}
+
+	// The lookups, in the order they're tried: by ISBN where the book has one, then by title and author; Google Books
+	// before Open Library.
+	List<(string ProviderName, Func<Task<FetchedBookMetadata?>> Search)> Searches(BookSummary book, string? isbn, string? apiKey, CancellationToken cancellationToken)
+	{
+		List<(string, Func<Task<FetchedBookMetadata?>>)> searches = [];
+		if (isbn is not null)
+		{
+			searches.Add(("Google Books (ISBN)", () => googleBooks.SearchByIsbnAsync(isbn, apiKey, cancellationToken)));
+		}
+
+		searches.Add(("Google Books (search)", () => googleBooks.SearchByTitleAuthorAsync(book.Title, book.Author, apiKey, cancellationToken)));
+		if (isbn is not null)
+		{
+			searches.Add(("Open Library (ISBN)", () => openLibrary.SearchByIsbnAsync(isbn, cancellationToken)));
+		}
+
+		searches.Add(("Open Library (search)", () => openLibrary.SearchByTitleAuthorAsync(book.Title, book.Author, cancellationToken)));
+		return searches;
 	}
 
 	public async Task<string> DownloadCoverAsync(string bookId, string coverUrl, CancellationToken cancellationToken)

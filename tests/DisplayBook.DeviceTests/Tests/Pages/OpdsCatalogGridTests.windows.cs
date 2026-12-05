@@ -178,7 +178,7 @@ public sealed class OpdsCatalogGridTests : OpdsPageTest, IDisposable
 
 		double cardWidth = ((CatalogCardSize)page.Resources["CardSize"]).Width;
 		FrameworkElement? repeater = Descendants(itemsView).OfType<Microsoft.UI.Xaml.Controls.ItemsRepeater>().FirstOrDefault();
-		string layout = (itemsView as Microsoft.UI.Xaml.Controls.ItemsView)?.Layout is Microsoft.UI.Xaml.Controls.UniformGridLayout grid
+		string layout = itemsView is Microsoft.UI.Xaml.Controls.ItemsView { Layout: Microsoft.UI.Xaml.Controls.UniformGridLayout grid }
 			? $"layout min item {grid.MinItemWidth}, column spacing {grid.MinColumnSpacing}, stretch {grid.ItemsStretch}, max {grid.MaximumRowsOrColumns}"
 			: "no uniform grid";
 		IEnumerable<string> cells = Descendants(itemsView)
