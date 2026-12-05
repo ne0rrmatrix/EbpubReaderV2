@@ -22,8 +22,13 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
 		<Nullable>enable</Nullable>
-		<PublishTrimmed Condition="'$(Configuration)' == 'Release'">true</PublishTrimmed>
-		<TrimMode Condition="'$(Configuration)' == 'Release'">partial</TrimMode>
+		<!-- Trimming for Android and Windows Release builds. Not iOS and Mac Catalyst: their SDK refuses
+		     PublishTrimmed outright ("iOS projects do not support setting 'PublishTrimmed'... use 'MtouchLink'")
+		     and trims Release builds itself. The platform comes from TargetFramework because
+		     TargetPlatformIdentifier isn't set yet at this point in the project. -->
+		<_DisplayBookTrimsHere Condition="'$([MSBuild]::GetTargetPlatformIdentifier(`$(TargetFramework)`))' == 'android' or '$([MSBuild]::GetTargetPlatformIdentifier(`$(TargetFramework)`))' == 'windows'">true</_DisplayBookTrimsHere>
+		<PublishTrimmed Condition="'$(Configuration)' == 'Release' and '$(_DisplayBookTrimsHere)' == 'true'">true</PublishTrimmed>
+		<TrimMode Condition="'$(Configuration)' == 'Release' and '$(_DisplayBookTrimsHere)' == 'true'">partial</TrimMode>
 		<RunAOTCompilation Condition="'$(TargetPlatformIdentifier)' == 'android' and '$(Configuration)' == 'Release'">true</RunAOTCompilation>
 
 		<!-- Enable XAML source generation for faster build times and improved performance.
