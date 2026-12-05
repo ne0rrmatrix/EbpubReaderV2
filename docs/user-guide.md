@@ -75,7 +75,7 @@ Sign in on the **Settings** page (the gear in the library's top bar) to keep you
 2. Optional: turn on **two-factor authentication**. Verify your email address first (**Send verification email**, then **I've verified — refresh**). Then select **Set up authenticator app**, add the key it shows to an app such as Google Authenticator or Authy, and enter the 6-digit code to confirm. From then on, signing in also asks for a code.
 3. Read as usual. Your position is uploaded as you read.
 
-When you open a book, DisplayBook checks for a position from your other devices. If this device has never opened the book, it simply starts there. If the two positions differ, it asks whether to jump to the synced one, and says whether it is newer or older than this device's. When you come back to the app with a book open, it checks again and offers anything you read elsewhere in the meantime.
+When you open a book, DisplayBook checks for a position from your other devices. If this device has never opened the book, it simply starts there. If the two positions differ, it asks whether to jump to the synced one, and says whether it is newer or older than this device's. While a book is open, a place you reach in it on another device is offered straight away. When you come back to the app with a book open, it checks again and offers anything you read elsewhere in the meantime.
 
 A book syncs between devices only if each device imported the same file: the copies must be identical.
 
@@ -85,4 +85,4 @@ A book syncs between devices only if each device imported the same file: the cop
 
 - **On your device.** Your books, covers, library and reading positions are stored in the app's own storage on each device. Nothing is uploaded unless you sign in.
 - **What sync uploads.** When you're signed in, only reading positions are uploaded. For each book, that is the chapter, the place in it, the page shown and when you were there, stored against a fingerprint of the book's contents. Book contents never leave your device.
-- **OPDS passwords.** Server passwords you save for OPDS catalogs are stored unencrypted in the app's storage; see [OPDS security notes](opds.md#security-notes).
+- **OPDS sign-ins.** The user names, passwords and API keys you save for OPDS catalogs are stored unencrypted in the app's storage, and sent only to the server they belong to; see [OPDS security notes](opds.md#security-notes).

@@ -65,7 +65,7 @@ xcrun simctl install <SIMULATOR_UDID> src/DisplayBook.App/bin/Debug/net11.0-ios/
 xcrun simctl launch <SIMULATOR_UDID> com.ahdf.EpubReaderV2
 ```
 
-A physical device needs an Apple Developer signing identity and provisioning profile; Visual Studio or VS Code with the .NET MAUI extension is the easiest way to pick a device and launch. Release iOS builds use the interpreter (`UseInterpreter=all`).
+A physical device needs an Apple Developer signing identity and provisioning profile; Visual Studio or VS Code with the .NET MAUI extension is the easiest way to pick a device and launch. On .NET 11, iOS and Mac Catalyst run on CoreCLR (ReadyToRun), as Android does, so there are no Mono interpreter or AOT settings to choose.
 
 ## Mac Catalyst
 
@@ -91,7 +91,7 @@ Every project picks these up from the repository root:
 
 - **`global.json`** pins the .NET SDK (11.0.100, rolling forward to later patches).
 - **`Directory.Build.props`**: nullable reference types, the preview C# language version (`LangVersion=preview`), code style enforced in the build, NuGet vulnerability auditing, and the list of warnings treated as errors (nullable, XML docs, MVVM Toolkit, xUnit, XAML bindings, trimming and AOT).
-- **`Directory.Build.targets`** excludes each platform's source files (`*.android.cs`, `*.windows.cs`, `*.ios.cs`, `*.macios.cs`…) from the other platforms' builds, so platform code lives in suffixed files rather than `#if` blocks.
+- **`Directory.Build.targets`** excludes each platform's source files (`*.android.cs`, `*.windows.cs`, `*.ios.cs`, `*.macios.cs`…) from the other platforms' builds, so platform code lives in suffixed files rather than `#if` blocks. Files under `Platforms/<platform>/` are left out of the other platforms' builds by .NET MAUI itself, and the one file shared by iOS and Mac Catalyst in the reader library, `ReaderWebViewHandler.apple.cs`, is wrapped in `#if IOS || MACCATALYST`.
 - **`.editorconfig`**: code style and analyzer severities; see [Contributing](contributing.md#code-style).
 
 Both `Directory.Build` files also hold the `SonarPrecheck` build mode that `tools/sonar-precheck.ps1` uses. Normal and CI builds never turn it on; see [Testing](testing.md#checking-for-sonarqube-cloud-issues-before-pushing).

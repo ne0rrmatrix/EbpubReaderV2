@@ -8,7 +8,7 @@ DisplayBook can connect to remote [OPDS](https://opds-spec.org/) catalogs, with 
 | --- | --- |
 | Server discovery | mDNS/Bonjour scan for the `_calibre._tcp` service type (Calibre publishes "Books in calibre" with a TXT record of `path=/opds`) |
 | Manual servers | Any OPDS feed URL entered by hand — always works, even when mDNS is unavailable (e.g. Android networks that block mDNS) |
-| Catalog browsing | Parses Atom-based OPDS 1.0 and OPDS 2.0 (RDF) feeds: entries, covers, pagination, search |
+| Catalog browsing | Parses Atom OPDS 1.x feeds (what Calibre serves) and RDF/XML catalogs: entries, covers, pagination, search. OPDS 2.0's JSON format isn't supported |
 | Sign-in | A user name and password (HTTP Basic or Digest, whichever the server asks for) or an API key (a bearer token), saved per server and sent with feeds, covers and downloads |
 | Downloads | HTTP GET with resume support (HTTP range requests), up to 3 concurrent items, batch enqueue, cancel/retry, progress shown in a popup |
 | Persistence | Server profiles in `Opds/servers.json`, feed cache in the app data directory |
@@ -20,6 +20,7 @@ DisplayBook connects to the standard Calibre Content server. To start it:
 1. In Calibre, click **Connect/share** → **Start Content server**. The button then shows **Stop Content server** plus the address, for example `[192.168.1.5, port 8080]`.
 2. The OPDS root is served at `http://<ip>:<port>/opds` by default (Calibre advertises `path=/opds` in the mDNS TXT record). The default port is **8080**.
 3. Make sure the server host's firewall allows Calibre (port 8080) and that both devices are on the same network.
+   - Keep Calibre's **Maximum number of books in OPDS feeds** (Preferences → Sharing over the net → Advanced, `max_opds_items`, 30 by default) modest. DisplayBook loads a feed's next page as you scroll, so small pages load quickly; a value in the thousands makes every section one large download (tens of megabytes for a big library).
 4. Optional: enable authentication via Calibre **Preferences → Sharing over the net → Require username and password to access the content server**, and add a user there. When set, give DisplayBook the same user name and password (see [Signing in](#signing-in)). Over plain HTTP Calibre asks for Digest authentication, which doesn't send the password itself; over HTTPS it asks for Basic.
 
 > **Tip:** Verify the endpoint in a browser first — open `http://<ip>:<port>/opds` on any device; a valid OPDS feed is what DisplayBook will load.
@@ -106,7 +107,7 @@ A discovered server has `"type": "discovered"` and carries mDNS details in `meta
 </feed>
 ```
 
-DisplayBook understands the standard link roles: `self` (entry details), `http://opds-spec.org/acquisition` (downloadable formats), `http://opds-spec.org/thumbnail` and `image` (covers), `next`/`prev` (pagination), `up` (parent catalog), and `search` (search forms). Unknown MIME types fall back to a name derived from the file extension.
+DisplayBook understands the standard link roles: `self` (entry details), `http://opds-spec.org/acquisition` (downloadable formats), `http://opds-spec.org/thumbnail` and `image` (covers), `next` (the next page of a feed, loaded as you scroll near the end), and `search` (OpenSearch templates and description documents). Navigation entries open as folders, and a start page of sections becomes the **Browse** dropdown. Unknown MIME types fall back to a name derived from the file extension.
 
 ## Security notes
 
