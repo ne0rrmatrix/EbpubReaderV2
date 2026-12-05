@@ -13,9 +13,15 @@ public partial class OpdsCatalogPage : ContentPage, IQueryAttributable
 		BindingContext = viewModel;
 		InitializeComponent();
 		SizeChanged += OnPageSizeChanged;
+		EntriesCollection.SizeChanged += OnEntriesSizeChanged;
 	}
 
 	internal OpdsCatalogViewModel ViewModel => viewModel;
+
+	/// <summary>Sizes the cards to the grid's columns where the platform needs it (Windows).</summary>
+	partial void SizeCardsToColumns();
+
+	void OnEntriesSizeChanged(object? sender, EventArgs e) => SizeCardsToColumns();
 
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "S2325:Make method static", Justification = "It is an event handler")]
 	void OnPageSizeChanged(object? sender, EventArgs e)
@@ -30,6 +36,8 @@ public partial class OpdsCatalogPage : ContentPage, IQueryAttributable
 		{
 			gridLayout.Span = ResponsiveGridSpan.Compute(width);
 		}
+
+		SizeCardsToColumns();
 	}
 
 	protected override void OnDisappearing()
