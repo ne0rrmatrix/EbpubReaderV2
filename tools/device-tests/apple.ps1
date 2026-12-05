@@ -58,11 +58,18 @@ if (-not $IsMacOS) {
 # workload was built against, or the build fails in confusing ways. The workload's SDK pack names that version,
 # e.g. Microsoft.iOS.Sdk.net11.0_27.2.
 $xcodeVersion = if ((xcodebuild -version 2>$null | Select-Object -First 1) -match '^Xcode (\d+)\.(\d+)') { "$($Matches[1]).$($Matches[2])" }
-$dotnetRoot = if ($env:DOTNET_ROOT) { $env:DOTNET_ROOT } else { Split-Path ((Get-Item (Get-Command dotnet).Source).ResolvedTarget ?? (Get-Command dotnet).Source) }
+# The .NET install that will build: the one holding the SDK `dotnet` on PATH resolves (global.json included), as
+# `dotnet --list-sdks` shows it, e.g. "11.0.100 [/Users/me/Library/Application Support/dotnetup/dotnet/sdk]".
+# Not DOTNET_ROOT: the muxer finds SDKs from its own location, and some pwsh launchers set DOTNET_ROOT to another install.
+$dotnetSdkVersion = dotnet --version 2>$null
+$sdkLine = dotnet --list-sdks 2>$null | Where-Object { $_ -like "$dotnetSdkVersion *" } | Select-Object -First 1
+$dotnetRoot = if ($sdkLine -match '\[(.+)\]$') { Split-Path $Matches[1] }
 $packPrefix = if ($Platform -eq 'ios') { 'Microsoft.iOS.Sdk' } else { 'Microsoft.MacCatalyst.Sdk' }
-$packVersions = @(Get-ChildItem -LiteralPath (Join-Path $dotnetRoot 'packs') -Directory -Filter "$packPrefix.$(Get-NetVersion)_*" -ErrorAction SilentlyContinue |
+$packVersions = @($dotnetRoot | Where-Object { $_ } | ForEach-Object { Get-ChildItem -LiteralPath (Join-Path $_ 'packs') -Directory -Filter "$packPrefix.$(Get-NetVersion)_*" -ErrorAction SilentlyContinue } |
 	ForEach-Object { $_.Name.Substring($_.Name.LastIndexOf('_') + 1) })
-if ($xcodeVersion -and $packVersions.Count -gt 0 -and $packVersions -notcontains $xcodeVersion) {
+if ($packVersions.Count -eq 0) {
+	Write-Warning "Couldn't find the $packPrefix.$(Get-NetVersion)_* workload pack under $(if ($dotnetRoot) { Join-Path $dotnetRoot 'packs' } else { "the .NET install of SDK $dotnetSdkVersion" }); skipping the Xcode version check."
+} elseif ($xcodeVersion -and $packVersions -notcontains $xcodeVersion) {
 	Write-Error ("The active Xcode is $xcodeVersion, but the $Platform workload needs Xcode $($packVersions -join ' or '). " +
 		"Run 'sudo xcode-select -s <path to that Xcode>.app/Contents/Developer' (or set DEVELOPER_DIR for one run).") -ErrorAction Continue
 	exit 3
