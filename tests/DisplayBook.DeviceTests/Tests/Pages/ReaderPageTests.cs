@@ -51,16 +51,6 @@ public class ReaderPageTests : AppDataTest
 			"the reader to open the book",
 			readerTimeout);
 		Assert.True(error is null, $"The reader reported an error: {error}");
-
-		// A book opened with no saved position reports none of its own: EpubText.js sends its first
-		// locationChanged and readerReady back to back, the second bridge navigation replaces the
-		// first, and with no start locator readerReady alone completes the handshake. So ask for the
-		// first chapter, which every later step here needs a reported position for.
-		if (string.IsNullOrEmpty(viewModel.Locator.ResourceHref))
-		{
-			await reader.SetLocatorAsync(new EpubLocator(Chapter(1), 0, 1));
-		}
-
 		await Wait.UntilAsync(() => !string.IsNullOrEmpty(viewModel.Locator.ResourceHref), "the reader to report its position", readerTimeout);
 		await WaitForQuietBridgeAsync(reader);
 		return new OpenReader(page, reader, viewModel, book);
@@ -405,6 +395,23 @@ public class ReaderPageTests : AppDataTest
 
 		await WaitForChapterAsync(open, 2);
 		Assert.Empty(TestDialogs.Alerts);
+	}
+
+	[UIFact]
+	public async Task FirstOpen_SavesTheOpeningPositionWithoutSyncingIt()
+	{
+		await SignInAsync();
+		BookSummary book = await ImportBookAsync();
+
+		await OpenAsync(book);
+
+		// A book with no position anywhere has one as soon as it opens, its first chapter, without a page turn. Where
+		// the app opened it isn't a place the user read to, so it isn't synced: stamped now, other devices would take
+		// it as the newest position.
+		await Wait.UntilAsync(() => SavedBookAsync(book.Id).Result?.LocatorResourceHref == Chapter(1), "the opening position to be saved");
+		await Task.Delay(TimeSpan.FromSeconds(6));
+		Assert.Null(FakeRealtimeDatabase.GetPosition(book.ContentHash));
+		Assert.DoesNotContain(FakeNetwork.Firebase.Requests, request => request.Method == HttpMethod.Put);
 	}
 
 	[UIFact]
