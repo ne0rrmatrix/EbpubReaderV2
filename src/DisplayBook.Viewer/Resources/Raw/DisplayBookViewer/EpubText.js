@@ -322,10 +322,13 @@
             theme: settings.theme,
             background: chromePreset.background
         });
+        // ReadiumCSS's flag, and the pagination style's, is the value "readium-scroll-on" in the root's style attribute,
+        // as --USER__view sets it. (Set as a property of that name, the browser dropped it, so a continuous book stayed a
+        // single page that couldn't scroll.)
         if (settings.paginationMode === "scroll") {
-            root.style.setProperty("readium-scroll-on", "");
+            root.style.setProperty("--USER__view", "readium-scroll-on");
         } else {
-            root.style.removeProperty("readium-scroll-on");
+            root.style.removeProperty("--USER__view");
         }
         // The browser pans a continuous book up and down as usual, but never pans pages sideways (see the
         // pagination style).
@@ -1397,8 +1400,8 @@
             settleTimer = window.setTimeout(refreshOrHideButton, 220);
         });
 
-        const scroller = frameDocument.scrollingElement;
-        scroller?.addEventListener("scroll", refreshOrHideButton, { passive: true });
+        // At the frame's Document, where the book's scroll events are fired (see installScrollSettledHandler).
+        frameDocument.addEventListener("scroll", refreshOrHideButton, { passive: true });
     }
 
     function setReaderChromeVisible(isVisible) {
@@ -1489,34 +1492,62 @@
 
         frameDocument.addEventListener("wheel", turnPageOnSidewaysWheel, { passive: false });
         frameDocument.addEventListener("keydown", handleNavigationKey);
-        const scroller = frameDocument.scrollingElement;
-        // Anything else that scrolls the book (selecting text past the page's edge, say) comes to rest on a
-        // whole page: the nearest, which the scroll listener below has already made the current one.
-        scroller?.addEventListener("scrollend", () => {
-            if (state.isReady && state.settings.paginationMode !== "scroll" &&
-                Math.abs(scroller.scrollLeft - getCurrentPageScrollLeft()) > 1) {
-                scrollToCurrentPage("smooth");
-            }
-        });
-        scroller?.addEventListener("scroll", () => {
-            if (!state.isReady || state.viewportWidth <= 0) {
-                return;
-            }
-            if (state.settings.paginationMode === "scroll") {
-                return;
-            }
-            const page = Math.round(scroller.scrollLeft / state.viewportWidth);
-            if (page !== state.currentPage && page >= 0 && page < state.pageCount) {
-                logDiagnostic("DisplayBook reader scroll listener correcting page", {
-                    priorPage: state.currentPage,
-                    correctedPage: page,
-                    scrollLeft: scroller.scrollLeft,
-                    viewportWidth: state.viewportWidth
-                });
-                state.currentPage = page;
-                updateUi();
-            }
+        installScrollSettledHandler(frameDocument);
+    }
+
+    // How long the book has to stop scrolling for the scroll to count as finished, in a WebView with no scrollend
+    // event (WebKit's, on iOS and Mac Catalyst).
+    const SCROLL_SETTLE_DELAY_MS = 150;
+
+    // The book's scroll and scrollend events are fired at the frame's Document: it's the viewport that scrolls, and
+    // its scrollingElement (<html>) never sees them. Listened for there, none ever arrived.
+    function installScrollSettledHandler(frameDocument) {
+        if ("onscrollend" in frameDocument) {
+            frameDocument.addEventListener("scrollend", handleScrollSettled);
+            return;
+        }
+        let settleTimer = 0;
+        frameDocument.addEventListener("scroll", () => {
+            window.clearTimeout(settleTimer);
+            settleTimer = window.setTimeout(handleScrollSettled, SCROLL_SETTLE_DELAY_MS);
         }, { passive: true });
+    }
+
+    // A scroll has come to rest. Scrolling a continuous book moves the reader, so its new position is reported. In
+    // pages, the reader's own page turns land on the page they're turning to, but anything else that scrolls the book
+    // (selecting text past the page's edge, moving the focus to a link on another page) leaves it partway: the
+    // nearest page becomes the current one, and is scrolled to whole. Only once the scroll is over, not on the way:
+    // midway through a page turn's smooth scroll, the nearest page is still the one being left.
+    function handleScrollSettled() {
+        const scroller = getFrameScroller();
+        // A resize lays the book out again, and keeps its place, once it's done (bindHostEvents). Until then the
+        // pages measured don't match the layout on screen, and the scroll the resize caused is no move of the reader's.
+        const isLaidOut = state.resizeTimer === 0 && Math.max(1, elements.frame.clientWidth) === state.viewportWidth;
+        if (!state.isReady || !scroller || !isLaidOut) {
+            return;
+        }
+        if (state.settings.paginationMode === "scroll") {
+            updateUi();
+            return;
+        }
+
+        const page = Math.round(scroller.scrollLeft / state.viewportWidth);
+        const isOtherPage = page !== state.currentPage && page >= 0 && page < state.pageCount;
+        if (isOtherPage) {
+            logDiagnostic("DisplayBook reader scroll settled on another page", {
+                priorPage: state.currentPage,
+                correctedPage: page,
+                scrollLeft: scroller.scrollLeft,
+                viewportWidth: state.viewportWidth
+            });
+            state.currentPage = page;
+        }
+        if (Math.abs(scroller.scrollLeft - getCurrentPageScrollLeft()) > 1) {
+            scrollToCurrentPage("smooth");
+        }
+        if (isOtherPage) {
+            updateUi();
+        }
     }
 
     // A finger (or pen) dragged mostly sideways past the swipe distance turns the page, however slowly: the browser
@@ -1922,6 +1953,7 @@
         window.addEventListener("resize", () => {
             window.clearTimeout(state.resizeTimer);
             state.resizeTimer = window.setTimeout(() => {
+                state.resizeTimer = 0;
                 if (state.isReady) {
                     logDiagnostic("DisplayBook reader resize->measurePageLayout", {
                         priorPage: state.currentPage,

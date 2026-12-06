@@ -613,12 +613,8 @@ public partial class EpubReaderView : ContentView
 		readerReadyReceived = true;
 		System.Diagnostics.Debug.WriteLine(
 			$"[EpubReaderView] readerReady received; StartLocator=({StartLocator.ResourceHref}, Page={StartLocator.Page}, CharOffset={StartLocator.CharOffset})");
-		if (string.IsNullOrWhiteSpace(StartLocator.ResourceHref))
-		{
-			CompleteInitialReaderReady();
-			return;
-		}
-
+		// With no start locator too: the reader answers an empty one with the position it opened at, the first chapter.
+		// Without the answer, a book opened for the first time had no position, saved or synced, until a page turn.
 		pendingStartLocator = StartLocator;
 		await SetLocatorAsync(StartLocator);
 	}

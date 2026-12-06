@@ -184,9 +184,9 @@ The normal startup sequence is:
 1. Assign `PublicationSource` and `PublicationOpfPath`.
 2. Assign `StartLocator` if a saved position exists.
 3. The control initializes the local asset host and loads the viewer page.
-4. The viewer loads the publication and raises `ReaderReady`.
-5. The saved locator is applied when supplied.
-6. The control raises `LocationChanged` as the user moves through the publication.
+4. The viewer loads the publication and moves to `StartLocator`, or stays at the first chapter when there is none.
+5. The control raises `ReaderReady`, then `LocationChanged` with the position the book opened at (`IsSetByApp` is true), so a book opened for the first time has a position to save straight away.
+6. The control raises `LocationChanged` as the user moves through the publication: on each page turn, and in continuous-scroll mode each time a scroll comes to rest.
 
 Subscribe to events before or during page setup so the host does not miss location changes.
 

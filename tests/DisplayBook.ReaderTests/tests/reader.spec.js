@@ -106,6 +106,17 @@ test.describe("opening a publication", () => {
         expect(reported().map((message) => message.payload.setByApp)).not.toContain(false);
     });
 
+    // A book opened with no position of its own is sent an empty one: the reader answers with where it opened, so the
+    // app saves that at once. As set by the app, it isn't synced.
+    test("an empty position from the app is answered with where the book opened", async ({ reader }) => {
+        await reader.open();
+        await reader.load();
+
+        const answer = await locationAfter(reader, () => reader.call("setLocator", "", 0, -1));
+
+        expect(answer).toMatchObject({ resourceHref: spine[0].href, page: 0, setByApp: true });
+    });
+
     test("rejects a publication without a spine", async ({ reader }) => {
         await reader.open();
 
@@ -360,6 +371,67 @@ test.describe("turning pages", () => {
             slider.dispatchEvent(new Event("change", { bubbles: true }));
         });
         await expect(reader.location()).toHaveText(/^The Middle · Page (\d+) of \1$/u);
+    });
+
+    // Each press turns a page from the one the last press turned to, though that page is still scrolling into view.
+    test("quick page turns each turn one more page", async ({ reader }) => {
+        for (let press = 0; press < 3; press++) {
+            await reader.frame.locator("body").press("ArrowRight");
+        }
+
+        await expect(reader.location()).toHaveText(/Page 4 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
+        await reader.page.waitForTimeout(500);
+        await expect(reader.location()).toHaveText(/Page 4 of/u);
+    });
+});
+
+// The book's scroll events are fired at the frame's document, not at its scrollingElement, where they used to be
+// listened for and so never heard.
+test.describe("scrolling the book", () => {
+    test.beforeEach(async ({ reader }) => {
+        await reader.open();
+        await reader.load();
+        await reader.call("setLocator", spine[1].href, 0, -1);
+        await expect(reader.location()).toHaveText(/^Chapter One · Page 1 of \d+$/u);
+    });
+
+    test("scrolling a continuous book reports where it was scrolled to", async ({ reader }) => {
+        await reader.call("setSettings", { paginationMode: "scroll" });
+        await expect(reader.location()).toHaveText("Chapter One · Continuous scroll");
+        const box = await reader.page.locator("#page").boundingBox();
+        await reader.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+
+        const scrolled = await locationAfter(reader, () => reader.page.mouse.wheel(0, 800), (location) => location.charOffset > 0);
+
+        expect(scrolled).toMatchObject({ resourceHref: spine[1].href, setByApp: false });
+        expect(scrolled.charOffset).toBeLessThanOrEqual((await reader.visibleCharacters()).first);
+    });
+
+    // Something other than a page turn scrolling the book (selecting text past the page's edge, the focus moving to a
+    // link on another page) stopped it partway between two pages, with the page number still the one it left.
+    test("a scroll that stops between two pages settles on the nearer one, whole", async ({ reader }) => {
+        const settled = await locationAfter(reader, () => reader.frame.locator("html").evaluate((root) => {
+            root.ownerDocument.scrollingElement.scrollLeft = root.clientWidth * 1.3;
+        }), (location) => location.page === 1);
+
+        expect(settled).toMatchObject({ resourceHref: spine[1].href, page: 1 });
+        await expect(reader.location()).toHaveText(/Page 2 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
+    });
+
+    test("the lookup button follows its selection as the book scrolls", async ({ reader }) => {
+        await reader.call("setSettings", { paginationMode: "scroll" });
+        await expect(reader.location()).toHaveText("Chapter One · Continuous scroll");
+        await reader.frame.locator("section#chapter-1 p").nth(5).selectText();
+        const button = reader.page.locator("#lookup-button");
+        await expect(button).toBeVisible();
+        const top = () => button.evaluate((element) => Number.parseFloat(element.style.top));
+        const before = await top();
+
+        await reader.frame.locator("html").evaluate((root) => { root.ownerDocument.scrollingElement.scrollTop += 40; });
+
+        await expect.poll(top).toBeCloseTo(before - 40, 0);
     });
 });
 
