@@ -235,6 +235,8 @@ public class OpdsCatalogPageTests : OpdsPageTest
 		await OpenSectionAsync(catalog, "By Authors");
 
 		Assert.Equal(["Michael Moorcock", "Frank Herbert"], Titles(catalog));
+		// Calibre describes a folder in its <content>, not a <summary>.
+		Assert.Equal(["1 book", ""], catalog.Entries.Select(entry => entry.Subtitle));
 		Assert.False(catalog.HasBooks || catalog.CanGoBack);
 		await OpenFolderAsync(catalog, "Michael Moorcock");
 		Assert.Equal(["The Weird of the White Wolf"], Titles(catalog));
@@ -243,7 +245,8 @@ public class OpdsCatalogPageTests : OpdsPageTest
 	}
 
 	// No Next and Previous buttons: the next page of a feed the server splits into pages is added as the list is
-	// scrolled near its end.
+	// scrolled near its end. Calibre's next page differs from the first only by its ?offset=, so it mustn't be
+	// answered from the first page's cache entry.
 	[UIFact]
 	public async Task ScrollingNearTheEnd_AddsTheNextPage()
 	{

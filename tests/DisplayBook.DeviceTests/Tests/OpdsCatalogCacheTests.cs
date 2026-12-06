@@ -59,6 +59,30 @@ public sealed partial class OpdsCatalogCacheTests : AppDataTest, IDisposable
 		Assert.Null(await cache.GetAsync("http://calibre.local:8080/opds/navcatalog/4e"));
 	}
 
+	// Calibre's next page of a feed, and a search, differ from the first page only by the query.
+	[Fact]
+	public async Task Get_OtherQuery_IsAMiss()
+	{
+		await cache.SetAsync(MakeFeed("Page 1"), feedUrl);
+		await cache.SetAsync(MakeFeed("Page 2"), feedUrl + "?offset=50");
+
+		Assert.Equal("Page 1", (await cache.GetAsync(feedUrl))?.Title);
+		Assert.Equal("Page 2", (await cache.GetAsync(feedUrl + "?offset=50"))?.Title);
+		Assert.Equal("Page 2", (await cache.GetAsync(feedUrl + "/?offset=50#top"))?.Title);
+		Assert.Null(await cache.GetAsync(feedUrl + "?offset=100"));
+	}
+
+	// The query's values are the server's to interpret, so a different case is a different feed; the host's case
+	// doesn't matter.
+	[Fact]
+	public async Task Get_QueryCaseMatters_HostCaseDoesNot()
+	{
+		await cache.SetAsync(MakeFeed("Moorcock"), feedUrl + "?query=Moorcock");
+
+		Assert.Equal("Moorcock", (await cache.GetAsync("http://CALIBRE.local:8080/opds/navcatalog/4f?query=Moorcock"))?.Title);
+		Assert.Null(await cache.GetAsync(feedUrl + "?query=moorcock"));
+	}
+
 	[Fact]
 	public async Task Get_OlderThanMaxAge_ReturnsNull()
 	{

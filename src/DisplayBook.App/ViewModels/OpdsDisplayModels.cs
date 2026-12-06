@@ -86,7 +86,7 @@ public sealed partial class CatalogEntryModel(OpdsEntry entry, bool isBook, Opds
 
 	public string Subtitle => IsBook
 		? FormatAuthors()
-		: (Entry.Summary ?? string.Empty);
+		: OpdsEntryText.Describe(Entry);
 
 	public string? CoverUrl { get; } = CalibreCoverUrl.Upgrade(
 		string.IsNullOrWhiteSpace(entry.Cover?.Url) ? entry.Cover?.ThumbnailUrl : entry.Cover.Url);

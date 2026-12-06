@@ -8,7 +8,9 @@ namespace DisplayBook.App.Services;
 /// <summary>
 /// JSON-file-backed cache of OPDS feeds (one file per feed, stored under
 /// <c>Opds/Cache/</c> in the app data directory). Entries are keyed by the normalized feed
-/// URL. The parser is stateless; this is the single place feeds are persisted.
+/// URL plus its query string: a search, or the next page of a paged feed (Calibre's
+/// <c>?offset=</c>), differs from the first page only by the query, so each needs an entry of
+/// its own. The parser is stateless; this is the single place feeds are persisted.
 /// </summary>
 public sealed partial class OpdsCatalogCache : IOpdsCatalogCache, IDisposable
 {
@@ -89,11 +91,11 @@ public sealed partial class OpdsCatalogCache : IOpdsCatalogCache, IDisposable
 			return;
 		}
 
-		string normalized = OpdsUrlNormalizer.Normalize(url);
+		string identity = CacheIdentity(url);
 		OpdsFeedCacheEntry entry = new()
 		{
-			CacheKey = fileNameFor(normalized),
-			Url = normalized,
+			CacheKey = fileNameFor(identity),
+			Url = identity,
 			Title = feed.Title ?? string.Empty,
 			ParentPath = parentPath ?? string.Empty,
 			ServerId = serverId,
@@ -155,32 +157,38 @@ public sealed partial class OpdsCatalogCache : IOpdsCatalogCache, IDisposable
 
 	string? GetFilePath(string url)
 	{
-		string normalized = OpdsUrlNormalizer.Normalize(url);
-		return string.IsNullOrEmpty(normalized) ? null : Path.Combine(folderPath, fileNameFor(normalized));
+		string identity = CacheIdentity(url);
+		return identity.Length == 0 ? null : Path.Combine(folderPath, fileNameFor(identity));
 	}
 
-	static string fileNameFor(string normalizedUrl)
+	/// <summary>
+	/// What a feed is cached under: <see cref="OpdsUrlNormalizer"/>'s form of the URL (which
+	/// leaves the query out, as matching a URL to a saved server should) with the query put back.
+	/// The query's case is kept, since its values are the server's to interpret.
+	/// </summary>
+	static string CacheIdentity(string url)
 	{
-		string key = ComputeKey(normalizedUrl);
-		return $"{fileNamePrefix}{key}.json";
-	}
-
-	static string ComputeKey(string normalizedUrl)
-	{
-		if (Uri.TryCreate(normalizedUrl, UriKind.Absolute, out Uri? uri))
+		string normalized = OpdsUrlNormalizer.Normalize(url).ToLowerInvariant();
+		if (normalized.Length == 0)
 		{
-			string hostPort = $"{uri.Host}:{uri.Port}";
-			string path = uri.AbsolutePath.TrimEnd('/');
-			string text = $"{hostPort}{path}";
-
-			byte[] bytes = System.Text.Encoding.UTF8.GetBytes(text.ToLowerInvariant());
-			byte[] hash = System.Security.Cryptography.SHA256.HashData(bytes);
-			return Convert.ToHexString(hash.AsSpan(0, 8)).ToLowerInvariant();
+			return normalized;
 		}
 
-		string fallback = Convert.ToHexString(
-			System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(normalizedUrl.ToLowerInvariant())));
-		return fallback[..16].ToLowerInvariant();
+		string trimmed = url.Trim();
+		int fragmentIndex = trimmed.IndexOf('#');
+		if (fragmentIndex >= 0)
+		{
+			trimmed = trimmed[..fragmentIndex];
+		}
+
+		int queryIndex = trimmed.IndexOf('?');
+		return queryIndex >= 0 && queryIndex < trimmed.Length - 1 ? normalized + trimmed[queryIndex..] : normalized;
+	}
+
+	static string fileNameFor(string identity)
+	{
+		byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity));
+		return $"{fileNamePrefix}{Convert.ToHexString(hash.AsSpan(0, 8)).ToLowerInvariant()}.json";
 	}
 
 	public void Dispose()

@@ -63,7 +63,7 @@ public class OpdsSignInTests : OpdsPageTest
 		await OpenFolderAsync(catalog, "Michael Moorcock");
 		Assert.Equal(["The Weird of the White Wolf"], Titles(catalog));
 		Assert.Equal(2, signIn.Challenges);
-		Assert.Equal(["/opds", "/opds/newest", "/opds/authors", "/opds/newest/2"], signIn.Accepted.Where(path => path.StartsWith("/opds", StringComparison.Ordinal)));
+		Assert.Equal(["/opds", "/opds/newest", "/opds/authors", "/opds/newest?offset=3"], signIn.Accepted.Where(path => path.StartsWith("/opds", StringComparison.Ordinal)));
 	}
 
 	[UIFact]
