@@ -150,11 +150,11 @@ The details page's **Update metadata** asks `BookMetadataService` for better met
 
 `Services/Opds` contains:
 
-- **`BonjourDiscoveryService`**: mDNS discovery of Calibre servers (`_calibre._tcp`).
+- **`BonjourDiscoveryService`**: mDNS discovery of Calibre servers (`_calibre._tcp`). A server's URL uses its IPv4 address if it has one, else an IPv6 one in brackets; IPv6 link-local addresses (`fe80::`) are skipped, since they only work with the zone of the interface they were heard on.
 - **`OpdsParserService`**: a parser for Atom OPDS 1.x feeds (what Calibre serves) and RDF/XML catalogs. OPDS 2.0's JSON format isn't supported.
 - **`OpdsServerRepository`**: saved server profiles, including each one's sign-in.
 - **`OpdsAuthenticationHandler`**: a `DelegatingHandler` on the `opds` `HttpClient` that signs feed, cover and download requests in to the servers that need it (Basic or Digest, with `HttpAuthentication`, or an API key as a bearer token). `OpdsCoverImages` loads a protected server's covers through that client.
-- **`OpdsCatalogCache`**: the feed cache.
+- **`OpdsCatalogCache`**: the feed cache, kept for five minutes. Feeds are keyed by their URL with its query, since a search or the next page of a feed (Calibre's `?offset=`) differs from the first page only there; matching a URL to a saved server (`OpdsUrlNormalizer`) leaves the query out.
 - **`OpdsEntryStagingCache`**: keeps a tapped entry's metadata for the book page.
 - **`DownloadQueueService`**: a resumable download queue, up to three downloads at a time, using HTTP range requests.
 

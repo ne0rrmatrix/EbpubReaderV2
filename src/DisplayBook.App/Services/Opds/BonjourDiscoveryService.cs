@@ -39,7 +39,7 @@ public sealed partial class BonjourDiscoveryService(ILogger<BonjourDiscoveryServ
 	readonly TimeSpan interval = scanInterval;
 	readonly ConcurrentDictionary<string, OpdsServer> servers = new();
 	readonly ConcurrentDictionary<string, int> missedScans = new();
-	CancellationTokenSource cts = new();
+	CancellationTokenSource? cts;
 	Task? loopTask;
 	int started;
 
@@ -77,20 +77,23 @@ public sealed partial class BonjourDiscoveryService(ILogger<BonjourDiscoveryServ
 			return Task.CompletedTask;
 		}
 
-		cts = new CancellationTokenSource();
-		loopTask = RunLoopAsync(cts.Token);
+		CancellationTokenSource source = new();
+		Volatile.Write(ref cts, source);
+		loopTask = RunLoopAsync(source.Token);
 		return Task.CompletedTask;
 	}
 
 	public async Task StopDiscoveryAsync()
 	{
-		cts = Volatile.Read<CancellationTokenSource>(ref this.cts);
+		// Taking the source out of the field is what makes IsDiscovering false, and makes a second
+		// stop (or a stop then Dispose) find nothing left to cancel or dispose.
+		CancellationTokenSource? source = Interlocked.Exchange(ref cts, null);
 		Task? loop = loopTask;
 		loopTask = null;
 
-		if (cts != null)
+		if (source != null)
 		{
-			await cts.CancelAsync().ConfigureAwait(false);
+			await source.CancelAsync().ConfigureAwait(false);
 		}
 
 		if (loop != null)
@@ -109,6 +112,7 @@ public sealed partial class BonjourDiscoveryService(ILogger<BonjourDiscoveryServ
 			}
 		}
 
+		source?.Dispose();
 		Interlocked.Exchange(ref started, 0);
 
 		// Intentionally keep the last-known snapshot so callers can still list servers
@@ -124,11 +128,11 @@ public sealed partial class BonjourDiscoveryService(ILogger<BonjourDiscoveryServ
 
 	public void Dispose()
 	{
-		cts = Volatile.Read<CancellationTokenSource>(ref this.cts);
+		CancellationTokenSource? source = Interlocked.Exchange(ref cts, null);
 		Task? loop = loopTask;
 		loopTask = null;
 
-		cts?.Cancel();
+		source?.Cancel();
 		if (loop != null)
 		{
 			try
@@ -141,7 +145,7 @@ public sealed partial class BonjourDiscoveryService(ILogger<BonjourDiscoveryServ
 			}
 		}
 
-		cts?.Dispose();
+		source?.Dispose();
 		servers.Clear();
 		missedScans.Clear();
 	}
@@ -292,39 +296,35 @@ public sealed partial class BonjourDiscoveryService(ILogger<BonjourDiscoveryServ
 		}
 	}
 
+	/// <summary>
+	/// The address to reach the server on: IPv4 if it has one, else an IPv6 address. Loopback is
+	/// skipped, and so is IPv6 link-local (fe80::/10): such an address only works with the zone
+	/// of the network interface it was heard on, which a saved URL can't carry from one device to
+	/// another.
+	/// </summary>
 	static string? GetPreferredAddress(IZeroconfHost host)
 	{
-		string? firstNonLoopback = null;
-		string? firstIpv4 = null;
+		IPAddress? firstIpv6 = null;
 
-		foreach (string? address in host.IPAddresses)
+		foreach (string? text in host.IPAddresses)
 		{
-			if (IsLoopbackAddress(address))
+			if (!IPAddress.TryParse(text, out IPAddress? address) || IPAddress.IsLoopback(address))
 			{
 				continue;
 			}
 
-			firstNonLoopback ??= address;
-
-			if (firstIpv4 == null && IsIpv4(address))
+			if (address.AddressFamily == AddressFamily.InterNetwork)
 			{
-				firstIpv4 = address;
+				return address.ToString();
+			}
+
+			if (address.AddressFamily == AddressFamily.InterNetworkV6 && !address.IsIPv6LinkLocal)
+			{
+				firstIpv6 ??= address;
 			}
 		}
 
-		return firstIpv4 ?? firstNonLoopback;
-	}
-
-	static bool IsLoopbackAddress(string address)
-	{
-		// .NET 10: IPAddress.IsLoopback is a static method, not a property.
-		return IPAddress.TryParse(address, out IPAddress? parsed) && IPAddress.IsLoopback(parsed);
-	}
-
-	static bool IsIpv4(string address)
-	{
-		return IPAddress.TryParse(address, out IPAddress? parsed)
-			&& parsed.AddressFamily == AddressFamily.InterNetwork;
+		return firstIpv6?.ToString();
 	}
 
 	static int ResolvePort(IService service)
@@ -374,11 +374,8 @@ public sealed partial class BonjourDiscoveryService(ILogger<BonjourDiscoveryServ
 			path = defaultOpdsPath;
 		}
 
-		if (!path.StartsWith('/'))
-		{
-			path = $"/{path}";
-		}
-		return $"http://{address}:{port}{path}";
+		// UriBuilder puts an IPv6 address in the brackets a URL needs ("http://[2001:db8::5]:8080/opds").
+		return new UriBuilder(Uri.UriSchemeHttp, address, port, path).Uri.AbsoluteUri;
 	}
 
 	static string GetName(IZeroconfHost host, IService service)

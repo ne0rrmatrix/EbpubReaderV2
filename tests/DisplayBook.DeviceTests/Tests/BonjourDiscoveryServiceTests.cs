@@ -20,7 +20,6 @@ public sealed partial class BonjourDiscoveryServiceTests : IDisposable
 	readonly List<DiscoveryErrorEventArgs> errors = [];
 	readonly List<bool> scansOnMainThread = [];
 	int scanCount;
-	bool disposed;
 	readonly BonjourDiscoveryService discovery;
 
 	public BonjourDiscoveryServiceTests()
@@ -31,15 +30,7 @@ public sealed partial class BonjourDiscoveryServiceTests : IDisposable
 		discovery.DiscoveryError += (_, e) => Record(errors, e);
 	}
 
-	// BonjourDiscoveryService.Dispose throws if called twice, so a test that disposes it itself
-	// says so.
-	public void Dispose()
-	{
-		if (!disposed)
-		{
-			discovery.Dispose();
-		}
-	}
+	public void Dispose() => discovery.Dispose();
 
 	Task<IReadOnlyList<IZeroconfHost>> ResolveAsync(CancellationToken cancellationToken)
 	{
@@ -126,6 +117,24 @@ public sealed partial class BonjourDiscoveryServiceTests : IDisposable
 		Assert.Contains(Snapshot(discovered), e => e.Server.Name == "Books in calibre._calibre._tcp.local.");
 	}
 
+	// An IPv6 address goes in brackets in a URL. A link-local one (fe80::) only works with the zone of the interface
+	// it was heard on, which the saved URL can't carry, so a server with nothing else isn't listed.
+	[Fact]
+	public async Task Scan_BracketsIPv6AndSkipsLinkLocal()
+	{
+		Scans([
+			Host("ipv6-only", "IPv6 desk", ["::1", "fe80::1%12", "2001:db8::5"], Calibre()),
+			Host("link-local-only", "Link-local", ["fe80::2"], Calibre(port: 9090)),
+		]);
+
+		await StartAndWaitForScansAsync(2);
+
+		DiscoveredServerEventArgs found = Assert.Single(Snapshot(discovered));
+		Assert.Equal("http://[2001:db8::5]:8080/opds", found.Server.Url);
+		Assert.True(Uri.TryCreate(found.Server.Url, UriKind.Absolute, out Uri? url));
+		Assert.Equal(8080, url.Port);
+	}
+
 	// On iOS and Mac Catalyst, Zeroconf's browser reports only through the run loop of the thread that starts it, which
 	// only the main thread runs: every scan has to start there, not just the first (which runs where discovery was
 	// started). Elsewhere no scan is moved onto the main thread.
@@ -191,11 +200,16 @@ public sealed partial class BonjourDiscoveryServiceTests : IDisposable
 	{
 		Scans([Host("host-1", "Desk", ["192.168.1.20"], Calibre())]);
 
+		Assert.False(discovery.IsDiscovering);
 		await discovery.StartDiscoveryAsync(new CancellationToken(canceled: true));
 		Assert.Equal(0, Volatile.Read(ref scanCount));
+		Assert.False(discovery.IsDiscovering);
 
 		await StartAndWaitForScansAsync(1);
 		await discovery.StartDiscoveryAsync();
+		Assert.True(discovery.IsDiscovering);
+		await discovery.StopDiscoveryAsync();
+		Assert.False(discovery.IsDiscovering);
 		await discovery.StopDiscoveryAsync();
 		int scansAtStop = Volatile.Read(ref scanCount);
 		await Task.Delay(100);
@@ -204,9 +218,23 @@ public sealed partial class BonjourDiscoveryServiceTests : IDisposable
 		Assert.Single(await discovery.GetDiscoveredServersAsync());
 
 		await StartAndWaitForScansAsync(scansAtStop + 1);
+		Assert.True(discovery.IsDiscovering);
 		discovery.Dispose();
-		disposed = true;
+		Assert.False(discovery.IsDiscovering);
 		Assert.Empty(await discovery.GetDiscoveredServersAsync());
+	}
+
+	// The test class disposes it again afterwards, as a container that also disposes it would.
+	[Fact]
+	public async Task Dispose_CanBeCalledTwice()
+	{
+		Scans([Host("host-1", "Desk", ["192.168.1.20"], Calibre())]);
+		await StartAndWaitForScansAsync(1);
+
+		discovery.Dispose();
+		discovery.Dispose();
+
+		Assert.False(discovery.IsDiscovering);
 	}
 
 	sealed record FakeHost(string Id, string DisplayName, IReadOnlyList<string> IPAddresses, IReadOnlyDictionary<string, IService> Services) : IZeroconfHost

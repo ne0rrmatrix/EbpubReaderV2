@@ -12,7 +12,8 @@ static class FakeCalibre
 {
 	public const string Root = "http://calibre.test:8080/opds";
 	public const string Newest = "http://calibre.test:8080/opds/newest";
-	public const string NewestPage2 = "http://calibre.test:8080/opds/newest/2";
+	/// <summary>The next page of <see cref="Newest"/>: as on Calibre, the same path with an offset in the query.</summary>
+	public const string NewestPage2 = "http://calibre.test:8080/opds/newest?offset=3";
 	public const string Authors = "http://calibre.test:8080/opds/authors";
 	public const string Search = "http://calibre.test:8080/opds/search";
 	public const string BrokenFeed = "http://calibre.test:8080/opds/broken";
@@ -55,7 +56,7 @@ static class FakeCalibre
 			  </entry>
 			</feed>
 			""");
-		server.OnUrl(Newest, Acquisition("By Newest", "/opds/newest/2",
+		server.OnUrl(Newest, Acquisition("By Newest", "/opds/newest?offset=3",
 			Book(1, "Elric of Melniboné", "Michael Moorcock", epub: true),
 			Book(2, "The Sailor on the Seas of Fate", "Michael Moorcock", epub: true),
 			Book(3, "Only In Mobi", "Some Author", epub: false)));
@@ -69,7 +70,8 @@ static class FakeCalibre
 			  <entry>
 			    <id>calibre:author:moorcock</id>
 			    <title>Michael Moorcock</title>
-			    <link rel="subsection" href="/opds/newest/2" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+			    <content type="text">1 book</content>
+			    <link rel="subsection" href="/opds/newest?offset=3" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
 			  </entry>
 			  <entry>
 			    <id>calibre:author:herbert</id>

@@ -1,8 +1,9 @@
 namespace DisplayBook.App.Services;
 
 /// <summary>
-/// Produces a canonical form of an OPDS URL for identity comparisons and cache keys
-/// (trailing slashes, query strings and fragments ignored).
+/// Produces a canonical form of an OPDS URL for matching it to a saved server (trailing
+/// slashes, query strings and fragments ignored). The catalog cache builds on it but keeps the
+/// query, since a search or the next page of a feed differs only there.
 /// </summary>
 static class OpdsUrlNormalizer
 {

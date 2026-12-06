@@ -73,7 +73,7 @@ public sealed class OpdsParserService(HttpClient httpClient) : IOpdsParserServic
 	const string defaultCatalogTitle = "OPDS catalog";
 	const string blankUri = "about:blank";
 	const string seriesScheme = "series";
-	const string contentTypeMetadataKey = "contentType";
+	internal const string ContentTypeMetadataKey = "contentType";
 	const string idKindDefault = "identifier";
 	const string guidFormat = "N";
 
@@ -336,7 +336,7 @@ public sealed class OpdsParserService(HttpClient httpClient) : IOpdsParserServic
 		entry.Content = contentEl?.Value;
 		if (contentEl?.Attribute(Attr.Type)?.Value is { } contentType)
 		{
-			entry.ExtendedMetadata[contentTypeMetadataKey] = contentType;
+			entry.ExtendedMetadata[ContentTypeMetadataKey] = contentType;
 		}
 
 		entry.Series = FirstLocal(entryEl, Tags.Series)?.Value;
