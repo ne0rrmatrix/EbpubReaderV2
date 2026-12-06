@@ -25,34 +25,61 @@ public class DownloadCenterViewModelTests : AppDataTest
 	{
 		DownloadCenterViewModel downloads = Downloads;
 
-		// One BeginPreparing per EndPreparing: a second Begin before End would leave the shared
-		// view model ignoring queue updates for good (EndPreparing only undoes one).
-		CancellationToken token = downloads.BeginPreparing(5);
+		DownloadCenterViewModel.Preparation preparation = downloads.BeginPreparing(5);
+		CancellationToken token = preparation.Token;
 		Assert.Equal("Preparing 5 downloads…", downloads.PreparingText);
-		downloads.ReportPreparing(3);
+		preparation.Report(3);
 		Assert.Equal(("Preparing downloads", "Preparing 3 of 5…"), (downloads.HeaderText, downloads.SummaryText));
 		Assert.True(downloads.HasActiveDownloads);
 		Assert.Equal("Hide", downloads.DismissButtonText);
 
-		downloads.EndPreparing();
-		downloads.EndPreparing();
-		downloads.ReportPreparing(4);
+		preparation.Dispose();
+		preparation.Dispose();
+		preparation.Report(4);
 		Assert.False(downloads.IsPreparing);
 		Assert.Equal(("Downloads", "Nothing is downloading right now."), (downloads.HeaderText, downloads.SummaryText));
 		Assert.Equal("Done", downloads.DismissButtonText);
 		Assert.False(token.IsCancellationRequested);
 	}
 
+	// The user starting another batch while one is still being prepared. The two used to share one token and one
+	// count: the second disposed the first one's token, and once both had ended, the popup still ignored the queue
+	// for the rest of the session.
 	[UIFact]
-	public async Task CancelAll_WhilePreparing_CancelsThePreparation()
+	public async Task OverlappingPreparations_AreCountedTogetherAndTheQueueStillUpdates()
 	{
 		DownloadCenterViewModel downloads = Downloads;
-		CancellationToken token = downloads.BeginPreparing(10);
+		FakeNetwork.Opds.On(_ => true, _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+
+		DownloadCenterViewModel.Preparation first = downloads.BeginPreparing(5);
+		DownloadCenterViewModel.Preparation second = downloads.BeginPreparing(3);
+		Assert.Equal("Preparing 8 downloads…", downloads.PreparingText);
+		first.Report(2);
+		second.Report(1);
+		Assert.Equal("Preparing 3 of 8…", downloads.SummaryText);
+
+		first.Dispose();
+		Assert.True(downloads.IsPreparing);
+		Assert.Equal("Preparing 1 of 3…", downloads.SummaryText);
+		second.Dispose();
+		Assert.False(downloads.IsPreparing);
+
+		await Queue.EnqueueAsync(Link(1), "First");
+		await Wait.UntilAsync(() => downloads.Items.Count == 1 && downloads.Items[0].Status == DownloadStatus.Failed, "the popup to show the download");
+		await downloads.ClearFinishedCommand.ExecuteAsync(null);
+	}
+
+	[UIFact]
+	public async Task CancelAll_WhilePreparing_CancelsEveryPreparation()
+	{
+		DownloadCenterViewModel downloads = Downloads;
+		using DownloadCenterViewModel.Preparation first = downloads.BeginPreparing(10);
+		using DownloadCenterViewModel.Preparation second = downloads.BeginPreparing(4);
 
 		await downloads.CancelAllCommand.ExecuteAsync(null);
 
-		Assert.True(token.IsCancellationRequested);
-		downloads.EndPreparing();
+		Assert.True(first.Token.IsCancellationRequested);
+		Assert.True(second.Token.IsCancellationRequested);
 	}
 
 	[UIFact]

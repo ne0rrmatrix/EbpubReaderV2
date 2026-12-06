@@ -15,6 +15,11 @@ public enum BookIdentifierKind
 /// </summary>
 public static class BookIdentifiers
 {
+	/// <summary>
+	/// The bare digits of an ISBN written any of the usual ways: with hyphens or spaces, labelled
+	/// ("ISBN 978…", "ISBN: 978…", "ISBN-13: 978…"), or as the URN EPUB 3 recommends
+	/// ("urn:isbn:978…"). Anything else comes back with only its hyphens and spaces removed.
+	/// </summary>
 	public static string Clean(string? raw)
 	{
 		if (raw is null)
@@ -23,9 +28,22 @@ public static class BookIdentifiers
 		}
 
 		string s = raw.Trim().Replace("-", string.Empty).Replace(" ", string.Empty);
+		if (s.StartsWith("urn:isbn", StringComparison.OrdinalIgnoreCase))
+		{
+			s = s[4..];
+		}
+
 		if (s.StartsWith("isbn", StringComparison.OrdinalIgnoreCase))
 		{
 			s = s[4..];
+
+			// "ISBN-13:" and "ISBN-10:" (their hyphens already gone) name the kind of ISBN that follows.
+			if (s.StartsWith("13:", StringComparison.Ordinal) || s.StartsWith("10:", StringComparison.Ordinal))
+			{
+				s = s[2..];
+			}
+
+			s = s.TrimStart(':');
 		}
 
 		return s;

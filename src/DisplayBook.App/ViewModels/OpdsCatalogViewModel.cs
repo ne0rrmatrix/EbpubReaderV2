@@ -209,8 +209,10 @@ public sealed partial class OpdsCatalogViewModel(
 		IsSelectionMode = false;
 		StatusMessage = null;
 
-		CancellationToken token = downloads.BeginPreparing(snapshot.Length);
-		Progress<int> prepared = new(downloads.ReportPreparing);
+		// Ended on leaving, whatever happens; other batches may still be preparing alongside it.
+		using DownloadCenterViewModel.Preparation preparation = downloads.BeginPreparing(snapshot.Length);
+		CancellationToken token = preparation.Token;
+		Progress<int> prepared = new(preparation.Report);
 
 		// Deliberately not awaited: this task only completes when the popup is dismissed,
 		// and the whole point is that it paints before the queuing starts.
@@ -240,10 +242,6 @@ public sealed partial class OpdsCatalogViewModel(
 		{
 			logger.LogWarning(ex, "Could not queue {Count} OPDS downloads.", snapshot.Length);
 			StatusMessage = "Could not start the downloads: " + ex.Message;
-		}
-		finally
-		{
-			downloads.EndPreparing();
 		}
 	}
 

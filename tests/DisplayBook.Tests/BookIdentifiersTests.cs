@@ -60,6 +60,36 @@ public class BookIdentifiersTests
 	}
 
 	[Theory]
+	[InlineData("urn:isbn:9780316769488")]
+	[InlineData("URN:ISBN:978-0-316-76948-8")]
+	[InlineData("ISBN: 9780316769488")]
+	[InlineData("isbn:9780316769488")]
+	[InlineData("ISBN-13: 978-0-316-76948-8")]
+	[InlineData("9780316769488")]
+	public void Clean_StripsEveryUsualIsbnPrefix(string input)
+	{
+		Assert.Equal("9780316769488", BookIdentifiers.Clean(input));
+		Assert.Equal(BookIdentifierKind.Isbn13, BookIdentifiers.Classify(BookIdentifiers.Clean(input)));
+	}
+
+	[Theory]
+	[InlineData("ISBN-10: 0-13-235088-2", "0132350882")]
+	[InlineData("urn:isbn:013235088X", "013235088X")]
+	public void Clean_StripsIsbn10Prefixes(string input, string expected)
+	{
+		Assert.Equal(expected, BookIdentifiers.Clean(input));
+	}
+
+	// Only an ISBN's prefixes come off: another kind of identifier is left to fail validation as it is.
+	[Theory]
+	[InlineData("urn:uuid:1234", "urn:uuid:1234")]
+	[InlineData("1300000000", "1300000000")]
+	public void Clean_LeavesOtherIdentifiersAlone(string input, string expected)
+	{
+		Assert.Equal(expected, BookIdentifiers.Clean(input));
+	}
+
+	[Theory]
 	[InlineData(null, "")]
 	[InlineData("   ", "")]
 	public void Clean_NullOrWhitespace_IsEmpty(string? input, string expected)

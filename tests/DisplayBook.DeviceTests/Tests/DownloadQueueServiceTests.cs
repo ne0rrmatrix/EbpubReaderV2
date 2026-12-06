@@ -183,16 +183,45 @@ public sealed partial class DownloadQueueServiceTests : AppDataTest, IDisposable
 		await queue.PauseAsync(queued.Id);
 		DownloadProgress paused = await WaitForStatusAsync(queued.Id, DownloadStatus.Paused);
 		await Wait.UntilAsync(() => File.Exists(PartialPath(1, "Elric")), "the partial file to be kept");
-
-		// The paused transfer closes its file just after the status changes; resuming inside that
-		// window fails with the file still in use (retrying then works), so wait for it.
-		await Wait.UntilAsync(() => IsFree(PartialPath(1, "Elric")), "the paused transfer to close its file");
 		await queue.ResumeAsync(queued.Id);
 
 		await WaitForStatusAsync(queued.Id, DownloadStatus.Completed);
 		Assert.Equal(DownloadStatus.Paused, paused.Status);
 		Assert.Equal(book, Assert.Single(importer.Imported));
 		Assert.NotNull(handler.Requests[^1].Headers.Range);
+	}
+
+	// A paused transfer stops only when it notices, and until then it has the partial file open. Restarted straight
+	// away, the download couldn't open the file and failed with it in use.
+	[Fact]
+	public async Task ResumeRightAfterPause_WaitsForThePausedTransferToStop()
+	{
+		SlowToStopContent first = new(book, sendFirst: 50_000);
+		handler.Respond = request => request.Headers.Range is { } range
+			? Content(HttpStatusCode.PartialContent, book[(int)range.Ranges.First().From!.Value..])
+			: new HttpResponseMessage(HttpStatusCode.OK) { Content = first };
+
+		DownloadProgress queued = await queue.EnqueueAsync(Link(1), "Elric");
+		await Wait.UntilAsync(() => queue.GetItem(queued.Id)!.BytesDownloaded >= 50_000, "the first chunk to be written");
+		await queue.PauseAsync(queued.Id);
+		Task resuming = queue.ResumeAsync(queued.Id);
+
+		try
+		{
+			await Task.Delay(300);
+			Assert.False(resuming.IsCompleted);
+			Assert.Single(handler.Requests);
+		}
+		finally
+		{
+			// Let go of the file even when this fails, or every later test that downloads the same book fails too.
+			first.Stop();
+		}
+
+		await resuming;
+		await WaitForStatusAsync(queued.Id, DownloadStatus.Completed);
+		Assert.Equal(book, Assert.Single(importer.Imported));
+		Assert.Equal("bytes=50000-", handler.Requests[^1].Headers.Range?.ToString());
 	}
 
 	[Fact]
@@ -328,19 +357,6 @@ public sealed partial class DownloadQueueServiceTests : AppDataTest, IDisposable
 		await WaitForStatusAsync(queued.Id, DownloadStatus.Canceled);
 	}
 
-	static bool IsFree(string path)
-	{
-		try
-		{
-			using FileStream _ = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-			return true;
-		}
-		catch (IOException)
-		{
-			return false;
-		}
-	}
-
 	static HttpResponseMessage Content(HttpStatusCode status, byte[] bytes) =>
 		new(status) { Content = new ByteArrayContent(bytes) };
 
@@ -446,6 +462,74 @@ public sealed partial class DownloadQueueServiceTests : AppDataTest, IDisposable
 		{
 			length = bytes.Length;
 			return true;
+		}
+	}
+
+	/// <summary>
+	/// A response body that sends its first chunk, then stalls, deaf to cancellation, until <see cref="Stop"/>: a
+	/// transfer that is slow to notice it was paused, and keeps its partial file open meanwhile.
+	/// </summary>
+	sealed partial class SlowToStopContent(byte[] bytes, int sendFirst) : HttpContent
+	{
+		readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+		public void Stop() => stopped.TrySetResult();
+
+		ReadOnlyMemory<byte> FirstChunk => bytes.AsMemory(0, sendFirst);
+
+		Task Stopped => stopped.Task;
+
+		protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) =>
+			stream.WriteAsync(FirstChunk).AsTask();
+
+		protected override Task<Stream> CreateContentReadStreamAsync() => Task.FromResult<Stream>(new StallingStream(this));
+
+		protected override bool TryComputeLength(out long length)
+		{
+			length = bytes.Length;
+			return true;
+		}
+
+		sealed class StallingStream(SlowToStopContent content) : Stream
+		{
+			bool sentFirst;
+
+			public override bool CanRead => true;
+
+			public override bool CanSeek => false;
+
+			public override bool CanWrite => false;
+
+			public override long Length => throw new NotSupportedException();
+
+			public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+			public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+			{
+				if (!sentFirst)
+				{
+					sentFirst = true;
+					content.FirstChunk.CopyTo(buffer);
+					return content.FirstChunk.Length;
+				}
+
+				await content.Stopped;
+				cancellationToken.ThrowIfCancellationRequested();
+				return 0;
+			}
+
+			public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+			public override void Flush()
+			{
+				// Read-only.
+			}
+
+			public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+			public override void SetLength(long value) => throw new NotSupportedException();
+
+			public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 		}
 	}
 }
