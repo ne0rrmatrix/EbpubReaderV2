@@ -16,7 +16,7 @@ static class TestDialogs
 	public const string PromptKey = "Microsoft.Maui.Controls.DisplayPrompt";
 
 	static readonly Lock gate = new();
-	static readonly Queue<bool> alertAnswers = new();
+	static readonly Queue<Task<bool>> alertAnswers = new();
 	static readonly List<AlertArguments> alerts = [];
 
 	/// <summary>Every alert shown since the last <see cref="Reset"/>, oldest first.</summary>
@@ -36,8 +36,22 @@ static class TestDialogs
 	{
 		lock (gate)
 		{
-			alertAnswers.Enqueue(accept);
+			alertAnswers.Enqueue(Task.FromResult(accept));
 		}
+	}
+
+	/// <summary>
+	/// Keeps the next alert open, as a user who hasn't answered yet would, until the test sets the result: true
+	/// accepts it, false declines it.
+	/// </summary>
+	public static TaskCompletionSource<bool> HoldNextAlert()
+	{
+		TaskCompletionSource<bool> answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		lock (gate)
+		{
+			alertAnswers.Enqueue(answer.Task);
+		}
+		return answer;
 	}
 
 	public static void Reset()
@@ -54,7 +68,7 @@ static class TestDialogs
 		lock (gate)
 		{
 			alerts.Add(arguments);
-			return Task.FromResult(alertAnswers.TryDequeue(out bool accept) && accept);
+			return alertAnswers.TryDequeue(out Task<bool>? answer) ? answer : Task.FromResult(false);
 		}
 	}
 

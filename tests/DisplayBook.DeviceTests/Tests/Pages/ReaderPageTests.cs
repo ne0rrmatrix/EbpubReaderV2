@@ -481,6 +481,74 @@ public class ReaderPageTests : AppDataTest
 		Assert.Equal(Chapter(1), open.ViewModel.Locator.ResourceHref);
 	}
 
+	// The other device is still being read while this one's offer waits for an answer, and saves a position at every
+	// page turn there. Each was offered in turn once the one before was answered: a prompt for every page turned.
+	[UIFact]
+	public async Task SyncedPositions_SavedWhileAnOfferWaits_AreCoveredByAcceptingIt()
+	{
+		await SignInAsync();
+		OpenReader open = await OpenAsync(await ImportBookAsync());
+		TaskCompletionSource<bool> answer = TestDialogs.HoldNextAlert();
+
+		await SyncWhileAnOfferWaitsAsync(open);
+		answer.SetResult(true);
+
+		await Wait.UntilAsync(() => open.ViewModel.Locator.ResourceHref == Chapter(4), "the reader to jump to the newest synced position", readerTimeout);
+		await Task.Delay(1000);
+		Assert.Single(TestDialogs.Alerts);
+	}
+
+	[UIFact]
+	public async Task SyncedPositions_SavedWhileAnOfferWaits_AreCoveredByDecliningIt()
+	{
+		await SignInAsync();
+		OpenReader open = await OpenAsync(await ImportBookAsync());
+		TaskCompletionSource<bool> answer = TestDialogs.HoldNextAlert();
+
+		await SyncWhileAnOfferWaitsAsync(open);
+		answer.SetResult(false);
+
+		await Task.Delay(1000);
+		Assert.Single(TestDialogs.Alerts);
+		Assert.Equal(Chapter(1), open.ViewModel.Locator.ResourceHref);
+	}
+
+	/// <summary>Syncs a position from another device, and two more while the offer of the first is on screen.</summary>
+	static async Task SyncWhileAnOfferWaitsAsync(OpenReader open)
+	{
+		DateTimeOffset now = DateTimeOffset.UtcNow;
+		FakeRealtimeDatabase.SetPosition(open.Book.ContentHash, Chapter(2), now.AddMinutes(1));
+		await Wait.UntilAsync(() => TestDialogs.Alerts.Count == 1, "the synced position to be offered", readerTimeout);
+		FakeRealtimeDatabase.SetPosition(open.Book.ContentHash, Chapter(3), now.AddMinutes(2));
+		FakeRealtimeDatabase.SetPosition(open.Book.ContentHash, Chapter(4), now.AddMinutes(3));
+		await Task.Delay(500);
+	}
+
+	// Offered while the app was in the background and answered once the user came back: the refocus check after it
+	// compared with what this device knew when it lost focus, before the offer, and offered the same position again.
+	// Where the reader landed is this device's page start, not the other device's character, so it didn't match.
+	[UIFact]
+	public async Task SyncedPosition_AnsweredAfterComingBack_IsNotOfferedAgainOnRefocus()
+	{
+		await SignInAsync();
+		OpenReader open = await OpenAsync(await ImportBookAsync());
+		LoseFocus(open.Page);
+		TaskCompletionSource<bool> answer = TestDialogs.HoldNextAlert();
+		FakeRealtimeDatabase.SetPosition(open.Book.ContentHash, Chapter(3), DateTimeOffset.UtcNow.AddMinutes(1), charOffset: 5);
+		await Wait.UntilAsync(() => TestDialogs.Alerts.Count == 1, "the synced position to be offered", readerTimeout);
+
+		RegainFocus(open.Page);
+		answer.SetResult(true);
+		await Wait.UntilAsync(
+			() => open.ViewModel.Locator is { ResourceHref: var href, CharOffset: not 5 } && href == Chapter(3),
+			"the reader to report where it landed",
+			readerTimeout);
+		RegainFocus(open.Page);
+
+		await Task.Delay(1000);
+		Assert.Single(TestDialogs.Alerts);
+	}
+
 	[UIFact]
 	public async Task ReadingPosition_PushedFromThisDevice_IsNotOfferedBack()
 	{

@@ -44,6 +44,13 @@ public partial class ReaderViewModel(
 	/// </summary>
 	DateTimeOffset? knownPositionAtDeactivation;
 
+	/// <summary>
+	/// The newest synced position seen for the open book, from the watch or a lookup. An offer on screen is answered
+	/// for this one: the other device may save several more while the prompt waits (it's still being read), and those
+	/// were each offered again in turn, one prompt per page turn there.
+	/// </summary>
+	RemoteReadingPosition? newestRemotePosition;
+
 	/// <summary>The open book's synced position, watched while the reader is on screen (see <see cref="WatchRemotePosition"/>).</summary>
 	IDisposable? remotePositionWatch;
 	string? watchedContentHash;
@@ -92,6 +99,7 @@ public partial class ReaderViewModel(
 			: new EpubLocator(book.LocatorResourceHref, book.LocatorPage, book.LocatorPageCount, book.LocatorCharOffset);
 
 		latestKnownPositionAt = book.LastOpenedAt ?? DateTimeOffset.MinValue;
+		newestRemotePosition = null;
 		Task<EpubLocator> resolvedLocatorTask = ResolveRemoteLocatorAsync(book, locator);
 		Task<EpubArchive> publicationSourceTask = EpubArchivePrefetchCache.TakeOrOpenAsync(book.Id, BookStorageService.GetAbsolutePath(book.EpubRelativePath));
 		isResolvingRemotePosition = true;
@@ -141,7 +149,7 @@ public partial class ReaderViewModel(
 
 		EpubLocator remoteLocator = new(remote.ResourceHref, remote.Page, remote.PageCount, remote.CharOffset);
 		Log.RemoteLocator(logger, book.ContentHash, remoteLocator.ResourceHref, remoteLocator.Page, remoteLocator.PageCount, remoteLocator.CharOffset, remote.UpdatedAt);
-		NoteKnownPosition(remote.UpdatedAt);
+		NoteSyncedPosition(remote.UpdatedAt);
 
 		// Nothing to choose between if this device has never read the book, or the two
 		// positions already agree -- only ask when accepting the remote position would
@@ -226,7 +234,8 @@ public partial class ReaderViewModel(
 			return null;
 		}
 
-		NoteKnownPosition(remote.UpdatedAt);
+		NoteNewestRemotePosition(remote);
+		NoteSyncedPosition(remote.UpdatedAt);
 		EpubLocator remoteLocator = new(remote.ResourceHref, remote.Page, remote.PageCount, remote.CharOffset);
 		if (IsSamePosition(Locator, remoteLocator))
 		{
@@ -236,7 +245,21 @@ public partial class ReaderViewModel(
 
 		bool acceptRemote = await PromptToAdoptRemotePositionAsync(remoteIsNewer: true, remote.UpdatedAt);
 		Log.NewerChoice(logger, trigger, acceptRemote ? "accepted" : "declined", book.ContentHash);
-		if (!acceptRemote || !ReferenceEquals(Book, book))
+		if (!ReferenceEquals(Book, book))
+		{
+			return null;
+		}
+
+		// Positions synced while the prompt waited are covered by the answer: accepted, the reader goes to the newest;
+		// declined, none of them is offered again.
+		if (newestRemotePosition is { } newest && newest.UpdatedAt > remote.UpdatedAt)
+		{
+			Log.NewerWhileAsking(logger, trigger, book.ContentHash, newest.UpdatedAt);
+			NoteSyncedPosition(newest.UpdatedAt);
+			remoteLocator = new(newest.ResourceHref, newest.Page, newest.PageCount, newest.CharOffset);
+		}
+
+		if (!acceptRemote)
 		{
 			return null;
 		}
@@ -266,9 +289,11 @@ public partial class ReaderViewModel(
 
 		StopWatchingRemotePosition();
 		watchedContentHash = book.ContentHash;
+		// The handler only starts an offer, without waiting for the answer: the stream would wait with it, and every
+		// position the other device saved meanwhile would come in, and be offered, only after it.
 		remotePositionWatch = syncService.WatchPosition(
 			book.ContentHash,
-			remote => MainThread.InvokeOnMainThreadAsync(() => OnRemotePositionChangedAsync(book, remote)));
+			remote => MainThread.InvokeOnMainThreadAsync(() => OnRemotePositionChanged(book, remote)));
 	}
 
 	/// <summary>Stops <see cref="WatchRemotePosition"/>. The reader page calls this when it disappears.</summary>
@@ -281,15 +306,17 @@ public partial class ReaderViewModel(
 
 	/// <summary>
 	/// A position change from the watch, on the UI thread. It's also how this device's own pushes come back, which
-	/// aren't newer than <see cref="latestKnownPositionAt"/>, so they're ignored.
+	/// aren't newer than <see cref="latestKnownPositionAt"/>, so they're ignored. One that comes while another offer
+	/// is on screen is only noted: that offer's answer covers it.
 	/// </summary>
-	async Task OnRemotePositionChangedAsync(BookSummary book, RemoteReadingPosition remote)
+	void OnRemotePositionChanged(BookSummary book, RemoteReadingPosition remote)
 	{
 		if (!ReferenceEquals(Book, book))
 		{
 			return;
 		}
 
+		NoteNewestRemotePosition(remote);
 		if (isResolvingRemotePosition)
 		{
 			Log.SkippedBusy(logger, liveTrigger, book.ContentHash);
@@ -297,12 +324,21 @@ public partial class ReaderViewModel(
 		}
 
 		isResolvingRemotePosition = true;
+		_ = OfferWatchedPositionAsync(book, remote);
+	}
+
+	async Task OfferWatchedPositionAsync(BookSummary book, RemoteReadingPosition remote)
+	{
 		try
 		{
 			if (await OfferIfNewerAsync(book, remote, latestKnownPositionAt, liveTrigger) is { } locator)
 			{
 				SyncedPositionAccepted?.Invoke(this, locator);
 			}
+		}
+		catch (Exception exception)
+		{
+			Log.OfferFailed(logger, exception, book.ContentHash);
 		}
 		finally
 		{
@@ -316,6 +352,29 @@ public partial class ReaderViewModel(
 	/// more than once before a check consumes it.
 	/// </summary>
 	public void NoteAppDeactivated() => knownPositionAtDeactivation ??= latestKnownPositionAt;
+
+	void NoteNewestRemotePosition(RemoteReadingPosition remote)
+	{
+		if (newestRemotePosition is null || remote.UpdatedAt > newestRemotePosition.UpdatedAt)
+		{
+			newestRemotePosition = remote;
+		}
+	}
+
+	/// <summary>
+	/// A synced position has been offered, or adopted: it's known, and so is it for the next refocus check, whose
+	/// snapshot from before it (see <see cref="knownPositionAtDeactivation"/>) would offer it again otherwise. The
+	/// reader's own position, once it moves there, is this device's layout of it, not the same character, so it
+	/// doesn't match.
+	/// </summary>
+	void NoteSyncedPosition(DateTimeOffset updatedAt)
+	{
+		NoteKnownPosition(updatedAt);
+		if (knownPositionAtDeactivation < updatedAt)
+		{
+			knownPositionAtDeactivation = updatedAt;
+		}
+	}
 
 	void NoteKnownPosition(DateTimeOffset updatedAt)
 	{
@@ -448,6 +507,12 @@ public partial class ReaderViewModel(
 
 		[LoggerMessage(Level = LogLevel.Information, Message = "{Trigger} check: user {Choice} the newer synced position for {ContentHash}.")]
 		public static partial void NewerChoice(ILogger logger, string trigger, string choice, string contentHash);
+
+		[LoggerMessage(Level = LogLevel.Information, Message = "{Trigger} check for {ContentHash}: a newer position, from {UpdatedAt}, was synced while asking; the answer covers it.")]
+		public static partial void NewerWhileAsking(ILogger logger, string trigger, string contentHash, DateTimeOffset updatedAt);
+
+		[LoggerMessage(Level = LogLevel.Error, Message = "Could not offer the synced position for {ContentHash}.")]
+		public static partial void OfferFailed(ILogger logger, Exception exception, string contentHash);
 
 		[LoggerMessage(Level = LogLevel.Debug, Message = "Reader reported locator for book {BookId}: ResourceHref={ResourceHref}, Page={Page}, PageCount={PageCount}, CharOffset={CharOffset}.")]
 		public static partial void LocatorReported(ILogger logger, string bookId, string resourceHref, int page, int pageCount, int charOffset);
