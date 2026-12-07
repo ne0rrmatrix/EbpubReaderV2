@@ -32,9 +32,10 @@ public sealed partial class DownloadCenterViewModel : ObservableObject, IDisposa
 	readonly IPopupService popups;
 	readonly ILogger<DownloadCenterViewModel> logger;
 	readonly Dictionary<string, DownloadItemModel> byId = [];
-	CancellationTokenSource? prepareCts;
+
+	/// <summary>The batches still being prepared, oldest first. Only touched on the UI thread.</summary>
+	readonly List<Preparation> preparations = [];
 	int suspendDepth;
-	int prepareTotal;
 	bool recalculatePending;
 	bool disposed;
 
@@ -97,44 +98,70 @@ public sealed partial class DownloadCenterViewModel : ObservableObject, IDisposa
 	public string DismissButtonText => HasActiveDownloads ? "Hide" : "Done";
 
 	/// <summary>
-	/// Enters the preparing phase and returns the token that cancels it. Call this before
-	/// <see cref="ShowAsync"/> so the popup paints the "preparing" state immediately, then
-	/// do the queuing work in the background and finish with <see cref="EndPreparing"/>.
+	/// Starts preparing a batch of <paramref name="total"/> downloads, and returns the batch's
+	/// <see cref="Preparation"/>: its cancellation token and progress, and, disposed, its end. Call this
+	/// before <see cref="ShowAsync"/> so the popup paints the "preparing" state immediately, then do the
+	/// queuing work in the background. Call on the UI thread.
 	/// </summary>
-	public CancellationToken BeginPreparing(int total)
+	/// <remarks>
+	/// Batches can overlap (the user starts another while one is still being prepared): each has its
+	/// own token, the caption counts them all, and the queue is published once the last one ends. They
+	/// used to share one token and one count, and a second batch stopped the popup updating for good.
+	/// </remarks>
+	public Preparation BeginPreparing(int total)
 	{
-		prepareCts?.Dispose();
-		prepareCts = new CancellationTokenSource();
-		prepareTotal = total;
-		PreparingText = total == 1 ? "Preparing 1 download…" : $"Preparing {total} downloads…";
+		Preparation preparation = new(this, total);
+		preparations.Add(preparation);
+		Interlocked.Increment(ref suspendDepth);
 		IsPreparing = true;
-		suspendDepth++;
 		StatusMessage = null;
+		UpdatePreparingText();
 		Recalculate();
-		return prepareCts.Token;
+		return preparation;
 	}
 
-	/// <summary>Updates the preparing caption. Must be called on the UI thread.</summary>
-	public void ReportPreparing(int prepared)
+	void OnPreparationReported()
 	{
-		if (IsPreparing)
-		{
-			PreparingText = $"Preparing {Math.Min(prepared, prepareTotal)} of {prepareTotal}…";
-			Recalculate();
-		}
+		UpdatePreparingText();
+		Recalculate();
 	}
 
-	/// <summary>Leaves the preparing phase and publishes everything the queue accepted.</summary>
-	public void EndPreparing()
+	/// <summary>Ends one batch's preparation; once none is left, publishes everything the queue accepted.</summary>
+	void EndPreparing(Preparation preparation)
 	{
-		if (!IsPreparing)
+		if (!preparations.Remove(preparation))
 		{
 			return;
 		}
 
+		Interlocked.Decrement(ref suspendDepth);
+		if (disposed)
+		{
+			return;
+		}
+
+		if (preparations.Count > 0)
+		{
+			UpdatePreparingText();
+			Recalculate();
+			return;
+		}
+
 		IsPreparing = false;
-		suspendDepth = Math.Max(0, suspendDepth - 1);
 		RefreshFromQueue();
+	}
+
+	void UpdatePreparingText()
+	{
+		int total = preparations.Sum(preparation => preparation.Total);
+		if (preparations.Exists(preparation => preparation.Prepared is not null))
+		{
+			PreparingText = $"Preparing {preparations.Sum(preparation => preparation.Prepared ?? 0)} of {total}…";
+		}
+		else
+		{
+			PreparingText = total == 1 ? "Preparing 1 download…" : $"Preparing {total} downloads…";
+		}
 	}
 
 	/// <summary>
@@ -185,7 +212,6 @@ public sealed partial class DownloadCenterViewModel : ObservableObject, IDisposa
 
 		disposed = true;
 		queue.ItemUpdated -= OnItemUpdated;
-		prepareCts?.Dispose();
 	}
 
 	internal Task CancelAsync(string itemId) => GuardAsync(() => queue.CancelAsync(itemId, CancellationToken.None));
@@ -368,9 +394,9 @@ public sealed partial class DownloadCenterViewModel : ObservableObject, IDisposa
 	[RelayCommand]
 	async Task CancelAllAsync()
 	{
-		if (prepareCts is { } cts)
+		foreach (Preparation preparation in preparations.ToArray())
 		{
-			await cts.CancelAsync();
+			preparation.Cancel();
 		}
 
 		Interlocked.Increment(ref suspendDepth);
@@ -390,5 +416,64 @@ public sealed partial class DownloadCenterViewModel : ObservableObject, IDisposa
 	{
 		await GuardAsync(() => queue.ClearFinishedAsync(CancellationToken.None));
 		RefreshFromQueue();
+	}
+
+	/// <summary>
+	/// One batch of downloads being prepared (see <see cref="BeginPreparing"/>). Dispose it when the
+	/// batch is queued, failed or cancelled; disposing it again does nothing. Use it on the UI thread.
+	/// </summary>
+	public sealed partial class Preparation : IDisposable
+	{
+		readonly DownloadCenterViewModel owner;
+		readonly CancellationTokenSource cts = new();
+		bool ended;
+
+		internal Preparation(DownloadCenterViewModel owner, int total)
+		{
+			this.owner = owner;
+			Total = total;
+		}
+
+		/// <summary>Cancelled by the popup's Cancel all.</summary>
+		public CancellationToken Token => cts.Token;
+
+		internal int Total { get; }
+
+		/// <summary>How many of the batch are prepared, once any progress has been reported.</summary>
+		internal int? Prepared { get; private set; }
+
+		/// <summary>Updates the preparing caption with how many of this batch are prepared.</summary>
+		public void Report(int prepared)
+		{
+			if (!ended)
+			{
+				Prepared = Math.Clamp(prepared, 0, Total);
+				owner.OnPreparationReported();
+			}
+		}
+
+		/// <summary>
+		/// Synchronous, unlike the rest of Cancel all: a batch that ends while its cancellation is still
+		/// running would otherwise dispose the source under it.
+		/// </summary>
+		internal void Cancel()
+		{
+			if (!ended)
+			{
+				cts.Cancel();
+			}
+		}
+
+		public void Dispose()
+		{
+			if (ended)
+			{
+				return;
+			}
+
+			ended = true;
+			owner.EndPreparing(this);
+			cts.Dispose();
+		}
 	}
 }

@@ -144,7 +144,7 @@ App data lives in the platform's app data folder (`FileSystem.AppDataDirectory`)
 
 ## Metadata lookup
 
-The details page's **Update metadata** asks `BookMetadataService` for better metadata. It tries Google Books (by ISBN, then by title and author), then Open Library the same way, and stops at the first match. The user picks which suggested fields to apply, and the last update can be undone (one level of undo).
+The details page's **Update metadata** asks `BookMetadataService` for better metadata. It tries Google Books (by ISBN, then by title and author), then Open Library the same way, and stops at the first match. The ISBN is read at import from the package's `dc:identifier` elements (`EpubPackageReader`), however it's written there: bare, labelled (`ISBN: …`, `ISBN-13: …`) or as the `urn:isbn:…` that EPUB 3 recommends (`BookIdentifiers.Clean`). The user picks which suggested fields to apply, and the last update can be undone (one level of undo).
 
 ## OPDS catalogs
 

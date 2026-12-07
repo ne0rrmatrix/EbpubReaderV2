@@ -117,19 +117,31 @@ public sealed partial class DownloadQueueService(
 		}
 	}
 
-	public Task ResumeAsync(string itemId, CancellationToken cancellationToken = default)
+	public async Task ResumeAsync(string itemId, CancellationToken cancellationToken = default)
 	{
 		cancellationToken.ThrowIfCancellationRequested();
-		if (items.TryGetValue(itemId, out DownloadProgress? item) &&
-			item.Status is DownloadStatus.Paused or DownloadStatus.Failed)
+		if (!items.TryGetValue(itemId, out DownloadProgress? item) ||
+			item.Status is not (DownloadStatus.Paused or DownloadStatus.Failed))
+		{
+			return;
+		}
+
+		// Pausing cancels the transfer, but it only stops once it notices, and until then it still has the partial
+		// file open. A transfer restarted before that couldn't open the file ("in use by another process") and failed.
+		// The worker handles its own errors, so this only waits.
+		if (workers.TryGetValue(itemId, out Task? worker))
+		{
+			await worker.WaitAsync(cancellationToken).ConfigureAwait(false);
+		}
+
+		// Cancelled, or resumed by another call, while the worker stopped.
+		if (item.Status is DownloadStatus.Paused or DownloadStatus.Failed)
 		{
 			item.Status = DownloadStatus.Queued;
 			item.Error = null;
 			RaiseItemUpdated(item);
 			Enqueue(item);
 		}
-
-		return Task.CompletedTask;
 	}
 
 	public async Task CancelAsync(string itemId, CancellationToken cancellationToken = default)

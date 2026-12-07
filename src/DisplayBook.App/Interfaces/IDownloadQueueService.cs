@@ -36,8 +36,9 @@ public interface IDownloadQueueService : IDisposable
 	event EventHandler<DownloadBatchEventArgs>? BatchUpdated;
 
 	/// <summary>
-	/// Enqueues a single acquisition link for download and returns the initial
-	/// (queued) progress record.
+	/// Enqueues a single acquisition link for download and returns its progress record as of
+	/// enqueuing: <see cref="DownloadStatus.Downloading"/> when a download slot was free and it
+	/// started straight away, otherwise <see cref="DownloadStatus.Queued"/>.
 	/// </summary>
 	Task<DownloadProgress> EnqueueAsync(DownloadLink link, string bookTitle, OpdsServer? server = null, CancellationToken cancellationToken = default);
 
@@ -69,7 +70,8 @@ public interface IDownloadQueueService : IDisposable
 
 	/// <summary>
 	/// Resumes a paused or failed download, continuing from the existing
-	/// partial file when the server supports byte ranges.
+	/// partial file when the server supports byte ranges. A transfer still stopping after a
+	/// pause is waited for first, so the restart can open its partial file.
 	/// </summary>
 	Task ResumeAsync(string itemId, CancellationToken cancellationToken = default);
 

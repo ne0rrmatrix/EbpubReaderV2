@@ -22,6 +22,17 @@ public class EpubPackageReaderTests
 		Assert.Equal("9780132350884", metadata.Isbn);
 	}
 
+	// EPUB 3 recommends the URN form, and older packages often label the number.
+	[Theory]
+	[InlineData("urn:isbn:9780132350884")]
+	[InlineData("ISBN: 978-0-13-235088-4")]
+	public void Read_IsbnWrittenAsAUrnOrWithALabel_ExtractsIsbn(string identifier)
+	{
+		using ZipArchive archive = CreateEpubArchive($"""<dc:identifier id="BookId">{identifier}</dc:identifier>""");
+		EpubPackageMetadata metadata = EpubPackageReader.Read(archive);
+		Assert.Equal("9780132350884", metadata.Isbn);
+	}
+
 	[Fact]
 	public void Read_IdentifierIsNonIsbnUrn_LeavesIsbnEmpty()
 	{
