@@ -1490,6 +1490,7 @@
             }
         });
 
+        installSidewaysPanGuard(frameDocument);
         frameDocument.addEventListener("wheel", turnPageOnSidewaysWheel, { passive: false });
         frameDocument.addEventListener("keydown", handleNavigationKey);
         installScrollSettledHandler(frameDocument);
@@ -1548,6 +1549,28 @@
         if (isOtherPage) {
             updateUi();
         }
+    }
+
+    // In pages, the browser isn't meant to pan the book sideways (touch-action), but iOS's WebKit pans the book's
+    // frame anyway: it takes a slow drag over, cancels the pointer, and the scroll settles back on the page it started
+    // from, so the page never turns (a quick swipe's momentum carries it to the next page). A browser that pans a
+    // touch only once its first move isn't cancelled leaves one finger moving sideways to the swipe handler instead.
+    // Up-and-down moves, two fingers (pinch-zoom) and a continuous book are left to the browser.
+    function installSidewaysPanGuard(frameDocument) {
+        let touchStart = null;
+        frameDocument.addEventListener("touchstart", (event) => {
+            touchStart = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+        }, { passive: true });
+
+        frameDocument.addEventListener("touchmove", (event) => {
+            if (!touchStart || event.touches.length !== 1 || !event.cancelable || state.settings.paginationMode === "scroll") {
+                return;
+            }
+            const touch = event.touches[0];
+            if (Math.abs(touch.clientX - touchStart.x) >= Math.abs(touch.clientY - touchStart.y)) {
+                event.preventDefault();
+            }
+        }, { passive: false });
     }
 
     // A finger (or pen) dragged mostly sideways past the swipe distance turns the page, however slowly: the browser

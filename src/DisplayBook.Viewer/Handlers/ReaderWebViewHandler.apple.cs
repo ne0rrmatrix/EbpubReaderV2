@@ -52,7 +52,15 @@ public sealed partial class ReaderWebViewHandler : IDisposable
 		userContentController = configuration.UserContentController;
 		userContentController.AddScriptMessageHandler(bridgeMessageHandler, bridgeMessageHandlerName);
 
-		return new MauiWKWebView(CGRect.Empty, this, configuration);
+		MauiWKWebView webView = new(CGRect.Empty, this, configuration);
+#if DEBUG
+		// Lets Safari's Web Inspector (Develop menu, on a Mac) open the reader in a Debug build.
+		if (OperatingSystem.IsIOSVersionAtLeast(16, 4) || OperatingSystem.IsMacCatalystVersionAtLeast(16, 4))
+		{
+			webView.Inspectable = true;
+		}
+#endif
+		return webView;
 	}
 
 	/// <summary>
