@@ -237,7 +237,7 @@ The bundled reader supports:
 - Serif, sans, humanist, and monospace font families.
 - Font size, line height, text alignment, hyphenation, paragraph spacing, indentation, word spacing, letter spacing, and font weight settings.
 - Normal, dimmed, inverted, and dimmed-inverted image treatments.
-- Keyboard navigation, tap navigation, swipe navigation, progress seeking, and table-of-contents navigation.
+- Keyboard navigation, tap navigation, swipe navigation, progress seeking, and table-of-contents navigation. In paged mode a sideways drag turns one whole page, however slowly the finger moves.
 - Word lookup: selecting text shows a lookup button that looks the word up in a bundled offline dictionary (Webster's 1913; see `src/DisplayBook.Viewer/Resources/Raw/Dictionary/SOURCE.md`).
 - External links: `http`, `https` and `mailto` links in a book open with the system's browser or mail app; links within the book navigate the reader.
 
@@ -261,6 +261,7 @@ Reader settings are controlled by the bundled reader UI, which stores them in th
 
 - iOS 15.0 or later.
 - The library serves content to WKWebView through a custom URL scheme handler backed by the in-memory `EpubArchive`.
+- In a Debug build the reader's WKWebView is inspectable (iOS 16.4 and later): with Web Inspector turned on in the device's Safari settings, open it from Safari's Develop menu on a Mac. The same goes for Mac Catalyst.
 
 ### macOS (Mac Catalyst)
 
