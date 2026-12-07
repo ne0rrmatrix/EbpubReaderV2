@@ -18,6 +18,26 @@ function pageOffset(reader) {
     });
 }
 
+/**
+ * Drags one finger slowly from the middle of the book by (`x`, `y`), with touch events the page sees. (Chromium's
+ * scroll gesture pans the book without sending any.)
+ */
+async function slowTouchDrag(reader, x, y) {
+    const box = await reader.page.locator("#page").boundingBox();
+    const session = await reader.page.context().newCDPSession(reader.page);
+    await session.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+    const start = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    const steps = 15;
+
+    await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+    for (let step = 1; step <= steps; step++) {
+        const point = { x: start.x + Math.round(x * step / steps), y: start.y + Math.round(y * step / steps) };
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [point] });
+        await reader.page.waitForTimeout(30);
+    }
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
 /** Pages through a chapter from its start, returning each page's reported position and its first character on screen. */
 async function readThroughChapter(reader, href) {
     let position = await locationAfter(reader, () => reader.call("setLocator", href, 0, -1),
@@ -329,6 +349,22 @@ test.describe("turning pages", () => {
         await expect.poll(() => pageOffset(reader)).toBe(0);
     });
 
+    // iOS's WebKit pans the book's frame sideways whatever its touch-action says (#52): there a slow drag was taken
+    // over as a pan, the swipe handler never saw the finger lift, and the book settled back on the page it started
+    // from. With touch-action turned off, Chromium does the same to a drag made of touch events, unless the reader
+    // stops the pan itself.
+    test("a slow drag turns the page where the browser would pan it anyway", async ({ reader }) => {
+        await reader.frame.locator("html").evaluate((root) => root.style.setProperty("touch-action", "auto", "important"));
+        await reader.frame.locator("body").press("ArrowRight");
+        await expect(reader.location()).toHaveText(/Page 2 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
+
+        await slowTouchDrag(reader, -150, 0);
+
+        await expect(reader.location()).toHaveText(/Page 3 of/u);
+        await expect.poll(() => pageOffset(reader)).toBe(0);
+    });
+
     test("the browser doesn't pan pages sideways, but scrolls a continuous book", async ({ reader }) => {
         const touchAction = () => reader.frame.locator("html").evaluate((root) => getComputedStyle(root).touchAction);
         expect(await touchAction()).toBe("pan-y pinch-zoom");
@@ -406,6 +442,16 @@ test.describe("scrolling the book", () => {
 
         expect(scrolled).toMatchObject({ resourceHref: spine[1].href, setByApp: false });
         expect(scrolled.charOffset).toBeLessThanOrEqual((await reader.visibleCharacters()).first);
+    });
+
+    // The reader stops the browser panning a sideways drag in pages, not a finger scrolling a continuous book.
+    test("a finger scrolls a continuous book", async ({ reader }) => {
+        await reader.call("setSettings", { paginationMode: "scroll" });
+        await expect(reader.location()).toHaveText("Chapter One · Continuous scroll");
+
+        const scrolled = await locationAfter(reader, () => slowTouchDrag(reader, 0, -300), (location) => location.charOffset > 0);
+
+        expect(scrolled).toMatchObject({ resourceHref: spine[1].href, setByApp: false });
     });
 
     // Something other than a page turn scrolling the book (selecting text past the page's edge, the focus moving to a
