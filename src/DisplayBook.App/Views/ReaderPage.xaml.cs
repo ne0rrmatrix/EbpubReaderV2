@@ -3,9 +3,6 @@ using DisplayBook.Viewer.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Maui.Controls.PlatformConfiguration;
 using Microsoft.Maui.Controls.PlatformConfiguration.iOSSpecific;
-#if ANDROID
-using AndroidX.Core.View;
-#endif
 
 namespace DisplayBook.App.Views;
 
@@ -14,11 +11,6 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 	readonly ReaderViewModel viewModel;
 	readonly ILogger<ReaderPage> logger;
 	Window? lifecycleWindow;
-#if ANDROID
-	WindowInsetsControllerCompat? readerInsetsController;
-	bool readerSystemUiConfigured;
-	string readerTheme = "sepia";
-#endif
 
 	public ReaderPage(ReaderViewModel viewModel, ILogger<ReaderPage> logger)
 	{
@@ -27,6 +19,18 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 		BindingContext = viewModel;
 		InitializeComponent();
 	}
+
+	/// <summary>Sets up the system bars for reading where the platform needs it (Android: immersive bars in the reader theme's colors).</summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Major Bug", "S3251:Implementations should be provided for \"partial\" methods", Justification = "Only Android needs it (ReaderPage.android.cs); elsewhere the call is meant to do nothing.")]
+	partial void EnterReaderSystemUi();
+
+	/// <summary>Puts the app's own system bars back where <see cref="EnterReaderSystemUi"/> changed them.</summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Major Bug", "S3251:Implementations should be provided for \"partial\" methods", Justification = "Only Android needs it (ReaderPage.android.cs); elsewhere the call is meant to do nothing.")]
+	partial void LeaveReaderSystemUi();
+
+	/// <summary>Shows or hides the system bars with the reader's chrome, where the platform needs it (Android).</summary>
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Major Bug", "S3251:Implementations should be provided for \"partial\" methods", Justification = "Only Android needs it (ReaderPage.android.cs); elsewhere the call is meant to do nothing.")]
+	partial void SetReaderSystemBarsVisible(bool isVisible);
 
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "S3168:Async methods should not return void", Justification = "This method is part of interface contract.")]
 	public async void ApplyQueryAttributes(IDictionary<string, object> query)
@@ -37,12 +41,11 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 		}
 	}
 
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Major Bug", "S3251:Implementations should be provided for \"partial\" methods", Justification = "The ReaderPage system-UI partial methods are implemented only on Android, by design.")]
 	protected override void OnAppearing()
 	{
 		base.OnAppearing();
-#if ANDROID
-		ConfigureReaderSystemUi();
-#endif
+		EnterReaderSystemUi();
 		// The reader's own JS/CSS starts in immersive (chrome-hidden) mode, so the native
 		// status bar should start hidden to match rather than waiting for the first
 		// chromeVisibilityChanged bridge message.
@@ -50,14 +53,12 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 		Reader.LocationChanged += OnLocationChanged;
 		Reader.ExitRequested += OnExitRequested;
 		Reader.ChromeVisibilityChanged += OnReaderChromeVisibilityChanged;
-#if ANDROID
-		Reader.ThemeChanged += OnReaderThemeChanged;
-#endif
 		SubscribeToWindowLifecycle();
 		viewModel.SyncedPositionAccepted += OnSyncedPositionAccepted;
 		viewModel.WatchRemotePosition();
 	}
 
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Major Bug", "S3251:Implementations should be provided for \"partial\" methods", Justification = "The ReaderPage system-UI partial methods are implemented only on Android, by design.")]
 	protected override void OnDisappearing()
 	{
 		Reader.LocationChanged -= OnLocationChanged;
@@ -67,23 +68,17 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 		viewModel.StopWatchingRemotePosition();
 		viewModel.SyncedPositionAccepted -= OnSyncedPositionAccepted;
 		this.On<iOS>().SetPrefersStatusBarHidden(StatusBarHiddenMode.Default);
-#if ANDROID
-		Reader.ThemeChanged -= OnReaderThemeChanged;
-#endif
-#if ANDROID
-		RestoreSystemUi();
-#endif
+		LeaveReaderSystemUi();
 		_ = FlushPendingSyncAsync();
 		base.OnDisappearing();
 	}
 
 	[System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "S1172:Unused method parameters should be removed", Justification = "It is an event handler")]
+	[System.Diagnostics.CodeAnalysis.SuppressMessage("Major Bug", "S3251:Implementations should be provided for \"partial\" methods", Justification = "The ReaderPage system-UI partial methods are implemented only on Android, by design.")]
 	void OnReaderChromeVisibilityChanged(object? sender, bool isChromeVisible)
 	{
 		this.On<iOS>().SetPrefersStatusBarHidden(isChromeVisible ? StatusBarHiddenMode.False : StatusBarHiddenMode.True);
-#if ANDROID
 		SetReaderSystemBarsVisible(isChromeVisible);
-#endif
 	}
 
 	/// <summary>
@@ -186,109 +181,6 @@ public partial class ReaderPage : ContentPage, IQueryAttributable
 			logger.LogError(exception, "Could not flush the pending reading-position sync.");
 		}
 	}
-
-#if ANDROID
-	void ConfigureReaderSystemUi()
-	{
-		Android.Views.Window? window = Microsoft.Maui.ApplicationModel.Platform.CurrentActivity?.Window;
-		if (window?.DecorView is not { } decorView || readerSystemUiConfigured)
-		{
-			return;
-		}
-
-		if (WindowCompat.GetInsetsController(window, decorView) is not { } controller)
-		{
-			return;
-		}
-
-		readerInsetsController = controller;
-		controller.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
-
-		SetStatusBarColor(window);
-		UpdateStatusBarAppearance();
-
-		// The reader's own JS/CSS starts in immersive (chrome-hidden) mode, so the native
-		// system bars should start hidden too, matching the iOS SetPrefersStatusBarHidden
-		// call in OnAppearing rather than waiting for the first chromeVisibilityChanged
-		// bridge message.
-		readerInsetsController.Hide(WindowInsetsCompat.Type.SystemBars());
-		readerSystemUiConfigured = true;
-	}
-
-	void OnReaderThemeChanged(object? sender, string theme)
-	{
-		readerTheme = theme;
-		Android.Views.Window? window = Microsoft.Maui.ApplicationModel.Platform.CurrentActivity?.Window;
-		if (window is not null && readerSystemUiConfigured)
-		{
-			SetStatusBarColor(window);
-			UpdateStatusBarAppearance();
-		}
-	}
-
-	void SetStatusBarColor(Android.Views.Window window)
-	{
-		if (OperatingSystem.IsAndroidVersionAtLeast(35))
-		{
-			return;
-		}
-
-		Android.Graphics.Color color = readerTheme.Equals("night", StringComparison.OrdinalIgnoreCase)
-			? Android.Graphics.Color.Rgb(28, 36, 48)
-			: Android.Graphics.Color.Rgb(246, 241, 232);
-		window.SetStatusBarColor(color);
-		window.SetNavigationBarColor(color);
-	}
-
-	void UpdateStatusBarAppearance()
-	{
-		if (readerInsetsController is not { } controller)
-		{
-			return;
-		}
-
-		bool useDarkIcons = !readerTheme.Equals("night", StringComparison.OrdinalIgnoreCase);
-		controller.AppearanceLightStatusBars = useDarkIcons;
-		controller.AppearanceLightNavigationBars = useDarkIcons;
-	}
-
-	void SetReaderSystemBarsVisible(bool isVisible)
-	{
-		if (readerInsetsController is not { } controller)
-		{
-			return;
-		}
-
-		int systemBars = WindowInsetsCompat.Type.SystemBars();
-		if (isVisible)
-		{
-			controller.Show(systemBars);
-		}
-		else
-		{
-			controller.Hide(systemBars);
-		}
-	}
-
-	void RestoreSystemUi()
-	{
-		if (!readerSystemUiConfigured)
-		{
-			return;
-		}
-
-		readerInsetsController?.Show(WindowInsetsCompat.Type.SystemBars());
-		readerInsetsController = null;
-		readerSystemUiConfigured = false;
-
-		// Recompute the app's normal status/nav bar color, icon appearance, and cutout
-		// handling from the live app theme (MainActivity.ConfigureSystemBars) rather than
-		// replaying a snapshot captured at reader-entry time - a stale snapshot is what
-		// previously left the bar showing the reader's last color/icon scheme (e.g. light
-		// sepia icons) over a since-changed, possibly dark-mode, app theme.
-		(Microsoft.Maui.ApplicationModel.Platform.CurrentActivity as MainActivity)?.ConfigureSystemBars();
-	}
-#endif
 
 	async void OnLocationChanged(object? sender, ReaderLocationChangedEventArgs e)
 	{
