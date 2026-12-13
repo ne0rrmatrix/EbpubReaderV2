@@ -43,7 +43,7 @@
   <ItemGroup>
     <!-- Keep Microsoft.DotNet.XHarness.TestRunners.Xunit on the same version as the xharness tool in dotnet-tools.json. It comes from
          the dotnet-eng feed (NuGet.config); CommunityToolkit.Maui and dotnet/maui main pin the same version. -->
-    <PackageReference Include="Microsoft.DotNet.XHarness.TestRunners.Xunit" Version="11.0.0-prerelease.26556.1" />
+    <PackageReference Include="Microsoft.DotNet.XHarness.TestRunners.Xunit" Version="11.0.0-prerelease.26611.4" />
     <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="11.0.0" />
     <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiPackageVersion)" />
     <PackageReference Include="xunit" Version="2.9.3" />
